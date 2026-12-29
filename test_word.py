@@ -19,6 +19,15 @@ class WordTests(unittest.TestCase):
         self.assertIn('void ImportTex(object button){OpenTexImporter();}',source)
         self.assertIn("'latex_import.py'",(ROOT/'setup_word.py').read_text(encoding='utf-8'))
 
+    def test_navigation_after_edits(self):
+        source=(ROOT/'Addin.cs').read_text(encoding='utf-8')
+        navigation=source.split('void Navigate(bool automatic)')[1]
+        self.assertNotIn('if(!doc.Saved)throw',navigation)
+        self.assertNotIn('+detail.Text',navigation)
+        self.assertIn('FindParagraph((object)doc,n,f[3],changed)',navigation)
+        self.assertIn('Locate((string)doc.Content.Text,text)',source)
+        self.assertIn('if(!doc.Saved)throw',source.split('void BeginScan')[1].split('static string Normalize')[0])
+
     def test_ribbon(self):
         source=(ROOT/'Addin.cs').read_text(encoding='utf-8')
         ribbon=ET.fromstring(re.search('(<customUI .*?</customUI>)',source,re.S)[1])

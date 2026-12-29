@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.8.1.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,7 +48,7 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8.1'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
@@ -132,7 +132,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.8";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.8.1";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
@@ -293,6 +293,48 @@ namespace DissertationAuditor {
   static string Normalize(string s){
    return Regex.Replace(s.Trim().TrimEnd('…'),@"[\s\x07\u00ad]+","").ToLowerInvariant();
   }
+  // Read the main story once instead of making a COM call per paragraph.
+  // Cell markers and fields can shift this estimate. Always verify the live Range.
+  internal static int Locate(string story,string text){
+   int found=0,index=0;
+   foreach(string line in story.Split('\r')){
+    index++;
+    if(!Normalize(line).StartsWith(text,StringComparison.Ordinal))continue;
+    if(found!=0)return -1;
+    found=index;
+   }
+   return found;
+  }
+  static object FindParagraph(dynamic doc,int n,string preview,bool changed){
+   string text=Normalize(preview);
+   if(text.Length==0)throw new Exception("Нет фрагмента для точного перехода.");
+   dynamic paragraphs=doc.Paragraphs;
+   int count=paragraphs.Count;
+   if(!changed && n>0 && n<=count){
+    dynamic original=paragraphs[n].Range;
+    if(Normalize((string)original.Text).StartsWith(text,StringComparison.Ordinal))return original;
+   }
+   int hint=Locate((string)doc.Content.Text,text);
+   const string ambiguous="Несколько совпадений. Используйте «Копировать начало» и Ctrl+F.";
+   if(hint<0)throw new Exception(ambiguous);
+   var visited=new HashSet<int>();
+   object match=null;
+   foreach(int center in new int[]{hint,n}){
+    if(center<1)continue;
+    for(int delta=0;delta<=30;delta++){
+     foreach(int i in new int[]{center+delta,center-delta}){
+      if(i<1 || i>count || !visited.Add(i))continue;
+      dynamic range=paragraphs[i].Range;
+      if(!Normalize((string)range.Text).StartsWith(text,StringComparison.Ordinal))continue;
+      if(hint>0)return range;
+      if(match!=null)throw new Exception(ambiguous);
+      match=range;
+     }
+    }
+   }
+   if(match==null)throw new Exception("Начало абзаца изменилось или не найдено. Обновите проверку или используйте «Копировать начало» и Ctrl+F.");
+   return match;
+  }
   void Jump(){Navigate(false);}
   void Navigate(bool automatic){
    try{
@@ -302,43 +344,29 @@ namespace DissertationAuditor {
     if(!m.Success){Warn("Общее замечание без привязки к абзацу.");return;}
     bool second=m.Groups[1].Value=="Автореферат";
     string file=second?abstractPath:source;
-    if(Stamp(file)!=(second?abstractStamp:stamp))throw new Exception("Файл изменился. Повторите проверку.");
+    detail.Text=String.Join(Environment.NewLine,f);
     dynamic doc=null;
     for(int i=1;i<=app.Documents.Count;i++){
      dynamic candidate=app.Documents[i];
      if(String.Equals((string)candidate.FullName,file,StringComparison.OrdinalIgnoreCase)){doc=candidate;break;}
     }
     if(doc==null)throw new Exception("Откройте в Word файл "+Path.GetFileName(file)+" и повторите переход.");
-    if(!doc.Saved)throw new Exception("Есть правки. Сохраните документ и повторите проверку.");
+    bool changed=!(bool)doc.Saved || Stamp(file)!=(second?abstractStamp:stamp);
     int n=int.Parse(m.Groups[2].Value);
     dynamic target=null;
     if(m.Groups[1].Value=="Раздел"){
+     if(changed)throw new Exception("Номера разделов могли измениться. Сохраните документ и повторите проверку.");
      target=doc.Sections[n].Range.Duplicate;target.Collapse(1);
     }else{
-     string text=Normalize(f[3]);
-     if(text.Length==0)throw new Exception("Нет фрагмента для точного перехода.");
-     int count=doc.Paragraphs.Count;
-     if(n<=count){
-      dynamic p=doc.Paragraphs[n].Range;
-      if(Normalize((string)p.Text).StartsWith(text,StringComparison.Ordinal))target=p;
-     }
-     if(target==null){
-      for(int i=Math.Max(1,n-30);i<=Math.Min(count,n+30);i++){
-       dynamic p=doc.Paragraphs[i].Range;
-       if(Normalize((string)p.Text).StartsWith(text,StringComparison.Ordinal)){
-        if(target!=null)throw new Exception("Несколько совпадений. Используйте «Копировать начало» и Ctrl+F.");
-        target=p;
-       }
-      }
-     }
-     if(target==null)throw new Exception("Точный абзац не найден. Используйте «Копировать начало» и Ctrl+F.");
+     target=FindParagraph((object)doc,n,f[3],changed);
      string content=target.Text;int length=content.TrimEnd('\r','\a').Length;
-     if(length>0)target.End=target.Start+length;
+     if(length>0)target.End=(int)target.End-(content.Length-length);
     }
     doc.Activate();target.Select();app.ActiveWindow.ScrollIntoView(target,true);
     if(automatic && !IsDisposed){Activate();list.Focus();}
    }catch(Exception e){
-    if(automatic)detail.Text=e.Message+Environment.NewLine+detail.Text;
+    if(automatic && list.SelectedItems.Count==1)
+     detail.Text=e.Message+Environment.NewLine+String.Join(Environment.NewLine,((Issue)list.SelectedItems[0].Tag).Fields);
     else Warn(e.Message);
    }
   }
