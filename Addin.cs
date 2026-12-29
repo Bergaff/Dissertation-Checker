@@ -1,0 +1,320 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+using System.Linq;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Drawing;
+using System.Windows.Forms;
+using System.ComponentModel;
+using System.Text.RegularExpressions;
+
+[assembly: ComVisible(false)]
+[assembly: AssemblyVersion("1.5.0.0")]
+namespace DissertationAuditor {
+ [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+ public interface IDTExtensibility2 {
+  [DispId(1)] void OnConnection([MarshalAs(UnmanagedType.IDispatch)] object app,int mode,[MarshalAs(UnmanagedType.IDispatch)] object addin,[In,MarshalAs(UnmanagedType.SafeArray,SafeArraySubType=VarEnum.VT_VARIANT)] ref Array custom);
+  [DispId(2)] void OnDisconnection(int mode,[In,MarshalAs(UnmanagedType.SafeArray,SafeArraySubType=VarEnum.VT_VARIANT)] ref Array custom);
+  [DispId(3)] void OnAddInsUpdate([In,MarshalAs(UnmanagedType.SafeArray,SafeArraySubType=VarEnum.VT_VARIANT)] ref Array custom);
+  [DispId(4)] void OnStartupComplete([In,MarshalAs(UnmanagedType.SafeArray,SafeArraySubType=VarEnum.VT_VARIANT)] ref Array custom);
+  [DispId(5)] void OnBeginShutdown([In,MarshalAs(UnmanagedType.SafeArray,SafeArraySubType=VarEnum.VT_VARIANT)] ref Array custom);
+ }
+ [ComVisible(true),Guid("000C0396-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsDual)]
+ public interface IRibbonExtensibility {
+  [DispId(1)] string GetCustomUI(string ribbonID);
+ }
+ [ComVisible(true),Guid("AD0981EB-E7E5-4A89-B236-8153E1F49CF7"),InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
+ public interface ICommands {
+  [DispId(101)] void Audit([MarshalAs(UnmanagedType.IDispatch)] object button);
+  [DispId(102)] void Results([MarshalAs(UnmanagedType.IDispatch)] object button);
+  [DispId(105)] void Literature([MarshalAs(UnmanagedType.IDispatch)] object button);
+  [DispId(104)] void Requirements([MarshalAs(UnmanagedType.IDispatch)] object button);
+  [DispId(103)] void Full([MarshalAs(UnmanagedType.IDispatch)] object button);
+ }
+ [ComVisible(true),Guid("847F3312-79C9-49F2-94F3-0DFD4749F43B"),ProgId("DissertationAuditor.Word"),ClassInterface(ClassInterfaceType.None),ComDefaultInterface(typeof(ICommands))]
+ public class Connect:ICommands,IDTExtensibility2,IRibbonExtensibility {
+  object application;
+  AuditWindow form;
+  internal static string Root=Path.GetDirectoryName(typeof(Connect).Assembly.Location);
+  internal static ProcessStartInfo Python(string script){
+   string python=File.ReadAllText(Path.Combine(Root,"python.txt"),Encoding.UTF8).Trim();
+   if(!File.Exists(python))throw new Exception("Python не найден. Повторите установку.");
+   return new ProcessStartInfo(python,"-E -s -B \""+Path.Combine(Root,script)+"\""){
+    WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true};
+  }
+  public string GetCustomUI(string ribbonID){
+   return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.5'>
+   <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
+   <button id='daShow' label='Замечания' onAction='Results'/>
+   <button id='daLit' label='Литература' onAction='Literature'/>
+   <button id='daProfile' label='Требования…' onAction='Requirements'/>
+   <button id='daApp' label='Полная программа' onAction='Full'/>
+   </group></tab></tabs></ribbon></customUI>";
+  }
+  public void OnConnection(object app,int mode,object addin,ref Array custom){application=app;}
+  public void OnDisconnection(int mode,ref Array custom){Stop();application=null;}
+  public void OnAddInsUpdate(ref Array custom){}
+  public void OnStartupComplete(ref Array custom){}
+  public void OnBeginShutdown(ref Array custom){Stop();}
+  void Stop(){if(form!=null && !form.IsDisposed) form.Close();form=null;}
+  public void Audit(object button){Open(true);}
+  public void Results(object button){Open(false);}
+  public void Literature(object button){
+   try{
+    dynamic word=application;
+    string path="";
+    if(word.Documents.Count>0){
+     dynamic doc=word.ActiveDocument;
+     if(!doc.Saved)throw new Exception("Сначала сохраните изменения в Word.");
+     path=doc.FullName;
+     AuditWindow.ValidateFile(path);
+    }
+    var start=Python("mendeley.py");
+    start.Arguments+=" --stdin";start.RedirectStandardInput=true;
+    using(var process=Process.Start(start)){
+     process.StandardInput.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(path)));
+     process.StandardInput.Close();
+    }
+   }catch(Exception e){MessageBox.Show(e.Message,"Литература");}
+  }
+  public void Requirements(object button){try{Process.Start(Python("profiles.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
+  public void Full(object button){try{Process.Start(Python("auditor.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
+  void Open(bool run){
+   try{
+    if(form==null||form.IsDisposed){
+     form=new AuditWindow(application);
+     IntPtr hwnd=GetActiveWindow();
+     if(hwnd==IntPtr.Zero) form.Show(); else form.Show(new Owner(hwnd));
+    }
+    form.Activate(); if(run)form.Run();
+   }catch(Exception e){MessageBox.Show(e.Message,"Аудитор");}
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
+  class Owner:IWin32Window{
+   public IntPtr Handle{get;private set;}
+   public Owner(IntPtr handle){Handle=handle;}
+  }
+ }
+ internal class Issue {
+  public string[] Fields;
+  public bool Hidden;
+  public Issue(string[] f){Fields=f;}
+ }
+ internal class AuditWindow:Form {
+  dynamic app;
+  string source="",stamp="",abstractPath="",abstractStamp="";
+  List<Issue> rows=new List<Issue>();
+  Stack<List<Issue>> history=new Stack<List<Issue>>();
+  ListView list=new ListView();
+  ComboBox categories=new ComboBox();
+  TextBox query=new TextBox(),detail=new TextBox();
+  Label status=new Label();
+  Button run,compare;
+  bool running=false,changing=false;
+  int column=-1;bool reverse;
+  Button ActionButton(FlowLayoutPanel bar,string label,Action action){
+   Button b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.System};
+   b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
+  }
+  internal AuditWindow(object application){
+   app=application;Text="Аудитор  •  Word 1.5";Font=new Font("Segoe UI",9);
+   Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
+   StartPosition=FormStartPosition.CenterScreen;
+   TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
+   layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+   for(int i=0;i<6;i++)layout.RowStyles.Add(i==3?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.AutoSize));
+   Controls.Add(layout);
+   FlowLayoutPanel bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};
+   layout.Controls.Add(bar,0,0);
+   run=ActionButton(bar,"Проверить активный DOCX",Run);
+   compare=ActionButton(bar,"С авторефератом…",Compare);
+   ActionButton(bar,"Перейти  ↵",Jump);
+   status.Text="Откройте сохранённую диссертацию в Word.";status.AutoSize=true;
+   status.ForeColor=Color.Teal;status.Margin=new Padding(5,6,5,6);layout.Controls.Add(status,0,1);
+   FlowLayoutPanel filters=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};
+   layout.Controls.Add(filters,0,2);
+   categories.DropDownStyle=ComboBoxStyle.DropDownList;categories.Width=220;
+   categories.Items.Add("Все причины");categories.SelectedIndex=0;
+   filters.Controls.Add(categories);
+   filters.Controls.Add(new Label{Text="Поиск",AutoSize=true,Margin=new Padding(5,7,0,0)});
+   query.Width=180;filters.Controls.Add(query);
+   ActionButton(filters,"Сбросить",()=>{column=-1;query.Clear();categories.SelectedIndex=0;Render();});
+   categories.SelectedIndexChanged+=(o,e)=>Render();query.TextChanged+=(o,e)=>Render();
+   list.View=View.Details;list.FullRowSelect=true;list.MultiSelect=true;
+   list.Dock=DockStyle.Fill;list.HideSelection=false;list.GridLines=true;
+   list.Columns.Add("Категория ▾",152);list.Columns.Add("Место",115);list.Columns.Add("Что проверить",280);list.Columns.Add("Начало абзаца",315);
+   layout.Controls.Add(list,0,3);
+   list.ColumnClick+=(o,e)=>{if(e.Column==0){categories.DroppedDown=true;return;}reverse=column==e.Column&&!reverse;column=e.Column;Render();};
+   list.SelectedIndexChanged+=(o,e)=>{
+    if(changing)return;
+    if(list.SelectedItems.Count==1)detail.Text=String.Join(Environment.NewLine,((Issue)list.SelectedItems[0].Tag).Fields);
+    else detail.Text="Выделено строк — "+list.SelectedItems.Count;};
+   list.DoubleClick+=(o,e)=>Jump();
+   list.KeyDown+=(o,e)=>{
+    if(e.KeyCode==Keys.Delete)HideRows();
+    else if(e.Control&&e.KeyCode==Keys.Z)UndoRows();
+    else if(e.Control&&e.KeyCode==Keys.A){foreach(ListViewItem item in list.Items)item.Selected=true;}
+    else if(e.KeyCode==Keys.Enter)Jump();
+    else return;e.SuppressKeyPress=true;
+   };
+   detail.Multiline=true;detail.ReadOnly=true;detail.ScrollBars=ScrollBars.Vertical;detail.Height=95;detail.Dock=DockStyle.Fill;
+   layout.Controls.Add(detail,0,4);
+   FlowLayoutPanel actions=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};
+   layout.Controls.Add(actions,0,5);
+   ActionButton(actions,"Скрыть (Del)",HideRows);ActionButton(actions,"Вернуть (Ctrl+Z)",UndoRows);
+   ActionButton(actions,"Копировать начало",()=>{
+    if(list.SelectedItems.Count==1){
+     string t=((Issue)list.SelectedItems[0].Tag).Fields[3].TrimEnd('…');
+     if(t.Length>0)try{Clipboard.SetText(t);}catch(Exception ex){Warn(ex.Message);}
+    }});
+  }
+  void Warn(string message){MessageBox.Show(this,message,"Аудитор");}
+  void HideRows(){
+   var group=list.SelectedItems.Cast<ListViewItem>().Select(x=>(Issue)x.Tag).ToList();
+   if(group.Count==0)return;
+   foreach(var row in group)row.Hidden=true;
+   history.Push(group);Render();
+  }
+  void UndoRows(){
+   if(history.Count==0)return;
+   var group=history.Pop();foreach(var row in group)row.Hidden=false;Render();
+   var set=new HashSet<Issue>(group);
+   foreach(ListViewItem item in list.Items)if(set.Contains((Issue)item.Tag))item.Selected=true;
+  }
+  static string Fold(string s){return s.ToLowerInvariant().Replace('ё','е');}
+  void Render(){
+   if(changing||running||source=="")return;
+   changing=true;list.BeginUpdate();
+   try{
+    list.Items.Clear();
+    string term=Fold(query.Text.Trim());
+    var visible=rows.Where(r=>!r.Hidden&&(categories.SelectedIndex<=0||r.Fields[0]==categories.Text)&&r.Fields.Any(f=>Fold(f).Contains(term)));
+    if(column>=0){
+     Func<Issue,string> key=r=>Regex.Replace(r.Fields[column],@"\d+",m=>m.Value.PadLeft(12,'0'));
+     visible=reverse?visible.OrderByDescending(key):visible.OrderBy(key);
+    }
+    foreach(var r in visible)list.Items.Add(new ListViewItem(r.Fields){Tag=r});
+    status.Text=Path.GetFileName(source)+"   •   Показано "+list.Items.Count+" из "+rows.Count+"   •   Скрыто "+rows.Count(r=>r.Hidden)+(abstractPath==""?"":"   •   С авторефератом");
+    detail.Text="Двойной щелчок или Enter — перейти к абзацу. Ctrl и Shift — выделить несколько строк.";
+   }finally{list.EndUpdate();changing=false;}
+  }
+  static string Stamp(string path){
+   var info=new FileInfo(path);
+   return info.LastWriteTimeUtc.Ticks.ToString()+"/"+info.Length;
+  }
+  internal static void ValidateFile(string path){
+   if(!Regex.IsMatch(path,@"^[a-zA-Z]:\\")||!path.EndsWith(".docx",StringComparison.OrdinalIgnoreCase)
+      ||new DriveInfo(Path.GetPathRoot(path)).DriveType==DriveType.Network||!File.Exists(path))
+    throw new Exception("Выберите локальный файл .docx на диске компьютера.");
+  }
+  static string Decode(string text){return Encoding.UTF8.GetString(Convert.FromBase64String(text));}
+  string profileName="";
+  List<Issue> Scan(string path,string other){
+   var start=Connect.Python("word_bridge.py");
+   start.Arguments+=" --named";
+   start.RedirectStandardInput=true;start.RedirectStandardOutput=true;
+   var result=new List<Issue>();
+   using(var process=Process.Start(start)){
+    foreach(string file in new[]{path,other})if(file!="")process.StandardInput.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(file)));
+    process.StandardInput.Close();
+    string line;
+    while((line=process.StandardOutput.ReadLine())!=null){
+     if(line.StartsWith("@")){profileName=Decode(line.Substring(1));continue;}
+     if(line.StartsWith("!"))throw new Exception(Decode(line.Substring(1)));
+     var fields=line.Split('\t').Select(Decode).ToArray();
+     if(fields.Length!=4)throw new Exception("Некорректный ответ модуля проверки.");
+     result.Add(new Issue(fields));
+    }
+    process.WaitForExit();
+    if(process.ExitCode!=0)throw new Exception("Проверка не завершена. Запустите START.bat для диагностики.");
+   }
+   return result;
+  }
+  void Compare(){
+   using(var dlg=new OpenFileDialog{Title="Выберите сохранённый автореферат",Filter="Word (*.docx)|*.docx"}){
+    if(dlg.ShowDialog(this)==DialogResult.OK)BeginScan(dlg.FileName);
+   }
+  }
+  public void Run(){BeginScan("");}
+  void BeginScan(string other){
+   if(running)return;
+   try{
+    if(app.Documents.Count==0)throw new Exception("Откройте диссертацию в Word.");
+    dynamic doc=app.ActiveDocument;
+    if(!doc.Saved)throw new Exception("Сначала сохраните изменения в Word (Ctrl+S).");
+    string path=doc.FullName;ValidateFile(path);
+    if(other!=""){
+     ValidateFile(other);
+     if(String.Equals(path,other,StringComparison.OrdinalIgnoreCase))throw new Exception("Выберите два разных документа.");
+    }
+    string version=Stamp(path),version2=other==""?"":Stamp(other);
+    running=true;run.Enabled=compare.Enabled=false;list.Items.Clear();history.Clear();rows.Clear();source="";
+    status.Text="Идёт локальная проверка…";detail.Clear();
+    var worker=new BackgroundWorker();
+    worker.DoWork+=(s,e)=>{e.Result=Scan(path,other);};
+    worker.RunWorkerCompleted+=(s,e)=>{
+     if(IsDisposed||Disposing)return;
+     running=false;run.Enabled=compare.Enabled=true;
+     if(e.Error!=null){status.Text="Не удалось проверить документ";Warn(e.Error.Message);return;}
+     Text="Аудитор  •  "+profileName;
+     rows=(List<Issue>)e.Result;source=path;stamp=version;abstractPath=other;abstractStamp=version2;
+     changing=true;categories.Items.Clear();categories.Items.Add("Все причины");
+     foreach(string c in rows.Select(r=>r.Fields[0]).Distinct().OrderBy(x=>x))categories.Items.Add(c);
+     categories.SelectedIndex=0;query.Clear();column=-1;changing=false;Render();
+    };
+    worker.RunWorkerAsync();
+   }catch(Exception e){Warn(e.Message);}
+  }
+  static string Normalize(string s){
+   return Regex.Replace(s.Trim().TrimEnd('…'),@"[\s\x07\u00ad]+","").ToLowerInvariant();
+  }
+  void Jump(){
+   try{
+    if(list.SelectedItems.Count!=1){Warn("Выберите одно замечание.");return;}
+    string[] f=((Issue)list.SelectedItems[0].Tag).Fields;
+    var m=Regex.Match(f[1],@"^(Абзац|Автореферат|Раздел) (\d+)$");
+    if(!m.Success){Warn("Общее замечание без привязки к абзацу.");return;}
+    bool second=m.Groups[1].Value=="Автореферат";
+    string file=second?abstractPath:source;
+    if(Stamp(file)!=(second?abstractStamp:stamp))throw new Exception("Файл изменился. Повторите проверку.");
+    dynamic doc=null;
+    for(int i=1;i<=app.Documents.Count;i++){
+     dynamic candidate=app.Documents[i];
+     if(String.Equals((string)candidate.FullName,file,StringComparison.OrdinalIgnoreCase)){doc=candidate;break;}
+    }
+    if(doc==null)throw new Exception("Откройте в Word файл "+Path.GetFileName(file)+" и повторите переход.");
+    if(!doc.Saved)throw new Exception("Есть правки. Сохраните документ и повторите проверку.");
+    int n=int.Parse(m.Groups[2].Value);
+    dynamic target=null;
+    if(m.Groups[1].Value=="Раздел"){
+     target=doc.Sections[n].Range.Duplicate;target.Collapse(1);
+    }else{
+     string text=Normalize(f[3]);
+     if(text.Length==0)throw new Exception("Нет фрагмента для точного перехода.");
+     int count=doc.Paragraphs.Count;
+     if(n<=count){
+      dynamic p=doc.Paragraphs[n].Range;
+      if(Normalize((string)p.Text).StartsWith(text,StringComparison.Ordinal))target=p;
+     }
+     if(target==null){
+      for(int i=Math.Max(1,n-30);i<=Math.Min(count,n+30);i++){
+       dynamic p=doc.Paragraphs[i].Range;
+       if(Normalize((string)p.Text).StartsWith(text,StringComparison.Ordinal)){
+        if(target!=null)throw new Exception("Несколько совпадений. Используйте «Копировать начало» и Ctrl+F.");
+        target=p;
+       }
+      }
+     }
+     if(target==null)throw new Exception("Точный абзац не найден. Используйте «Копировать начало» и Ctrl+F.");
+     string content=target.Text;int length=content.TrimEnd('\r','\a').Length;
+     if(length>0)target.End=target.Start+length;
+    }
+    doc.Activate();target.Select();app.ActiveWindow.ScrollIntoView(target,true);
+   }catch(Exception e){Warn(e.Message);}
+  }
+ }
+}

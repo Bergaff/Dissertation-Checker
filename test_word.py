@@ -1,0 +1,20 @@
+import re, unittest, xml.etree.ElementTree as ET
+from setup_word import ROOT,bridge_test,CLSID,PROG
+from test_local import cfg
+from core import analyze
+
+class WordTests(unittest.TestCase):
+    def test_protocol(self):
+        rows=bridge_test(ROOT)
+        native=analyze(ROOT/'Demo.docx',cfg,ROOT/'Demo_abstract.docx')[1]
+        self.assertEqual(rows,[list(r) for r in native])
+    def test_ribbon(self):
+        source=(ROOT/'Addin.cs').read_text(encoding='utf-8')
+        ribbon=ET.fromstring(re.search('(<customUI .*?</customUI>)',source,re.S)[1])
+        buttons=ribbon.findall('.//{*}button')
+        self.assertEqual(len(buttons),5)
+        for button in buttons:
+            self.assertIn('public void '+button.get('onAction')+'(',source)
+        self.assertIn(CLSID.strip('{}'),source)
+        self.assertIn(PROG,source)
+if __name__=='__main__':unittest.main()
