@@ -19,7 +19,8 @@ RULES = {
  'Библиография': ('Ссылка [','Не найдена числовая','Нумерованный список'),
  'Структура': ('Не распознан заголовок',), 'Объём (ручная проверка)': ('Пункты 10, 21',)
 }
-SETTINGS=pathlib.Path(__file__).with_name('settings.json')
+from profiles import BASE as PROFILE_DIR
+SETTINGS=PROFILE_DIR/'settings.json'
 def category(msg):
     return next((k for k,v in RULES.items() if msg.startswith(v)), None)
 

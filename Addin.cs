@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.8.2.0")]
+[assembly: AssemblyVersion("1.8.3.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,7 +48,7 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8.2'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8.3'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
@@ -132,7 +132,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.8.2";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.8.3";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};

@@ -4,7 +4,13 @@ from xml.etree import ElementTree as ET
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
-BASE=Path(__file__).resolve().parent
+def data_dir(folder):
+    # Installed builds share the original Word13 settings and personal profiles.
+    if folder.parent.name=='builds' and folder.parent.parent.name=='Word13':
+        return folder.parent.parent
+    return folder
+
+BASE=data_dir(Path(__file__).resolve().parent)
 ACTIVE=BASE/'active_profile.json'
 BY=dict(country='BY',name='Беларусь • ВАК 22.08.2022',font='Times New Roman',size_min=14,size=14,line=18,indent=1.25,left=3,right=1.5,top=2,bottom=2,justify=True,
         headings=['Содержание','Введение','Общая характеристика работы','Заключение','Список использованных источников','Библиографический список','Список публикаций соискателя ученой степени','Основные научные результаты диссертации','Рекомендации по практическому использованию результатов'])

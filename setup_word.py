@@ -1,13 +1,13 @@
 """Install only for the current Windows user. No downloads or Office policy edits."""
 from pathlib import Path
-import sys, os, shutil, subprocess, tempfile, base64, json
+import sys, os, shutil, subprocess, tempfile, base64, csv
 ROOT=Path(__file__).resolve().parent
 CLSID='{847F3312-79C9-49F2-94F3-0DFD4749F43B}'
 PROG='DissertationAuditor.Word'
 KEYS=[r'Software\Microsoft\Office\Word\Addins'+'\\'+PROG,
       r'Software\Classes'+'\\'+PROG,
       r'Software\Classes\CLSID'+'\\'+CLSID]
-ASSEMBLY='DissertationAuditor, Version=1.8.2.0, Culture=neutral, PublicKeyToken=null'
+ASSEMBLY='DissertationAuditor, Version=1.8.3.0, Culture=neutral, PublicKeyToken=null'
 def bridge_test(folder):
     data=b''.join(base64.b64encode(str(ROOT/f).encode())+b'\n' for f in ('Demo.docx','Demo_abstract.docx'))
     out=subprocess.check_output([sys.executable,'-E','-s','-B',str(folder/'word_bridge.py')],input=data,cwd=str(folder))
@@ -38,15 +38,43 @@ def register(dll,remove=False):
         server=cls+r'\InprocServer32'
         data=dict(Class='DissertationAuditor.Connect',Assembly=ASSEMBLY,RuntimeVersion='v4.0.30319',CodeBase=dll.as_uri())
         put(server,dict(data,ThreadingModel='Both',**{'':'mscoree.dll'}))
-        put(server+r'\1.8.2.0',data)
+        put(server+r'\1.8.3.0',data)
         put(word,dict(FriendlyName='Dissertation Auditor',Description='Локальная проверка DOCX',LoadBehavior=3))
+def word_pids():
+    # Informational only. A Word process may belong to a different session.
+    try:
+        exe=Path(os.environ['SystemRoot'])/'System32'/'tasklist.exe'
+        data=subprocess.check_output([str(exe),'/FI','IMAGENAME eq WINWORD.EXE','/FO','CSV','/NH'],
+                                     timeout=5,stderr=subprocess.DEVNULL)
+        return [row[1] for row in csv.reader(data.decode('ascii','replace').splitlines())
+                if len(row)>1 and row[0].upper()=='WINWORD.EXE' and row[1].isdigit()]
+    except (OSError,subprocess.SubprocessError,csv.Error,KeyError):
+        return []
+
+def install_build(stage,target):
+    # Never overwrite binaries or scripts in use, even on a same-version reinstall.
+    builds=target/'builds'
+    builds.mkdir(parents=True,exist_ok=True)
+    folder=Path(tempfile.mkdtemp(prefix='1.8.3-',dir=str(builds)))
+    try:
+        for f in stage.iterdir():
+            if f.is_file():shutil.copyfile(f,folder/f.name)
+        if (ROOT/'settings.json').exists() and not (target/'settings.json').exists():
+            shutil.copyfile(ROOT/'settings.json',target/'settings.json')
+    except Exception:
+        shutil.rmtree(folder,ignore_errors=True)
+        raise
+    return folder/'DissertationAuditor.dll'
+
 def main():
     if os.name!='nt':raise RuntimeError('Требуется Windows.')
     import tkinter
     target=Path(os.environ['LOCALAPPDATA'])/'DissertationAuditor'/'Word13'
     dll=target/'DissertationAuditor.dll'
-    running=subprocess.check_output(['tasklist.exe','/FI','IMAGENAME eq WINWORD.EXE','/FO','CSV'],cwd=os.environ['SystemRoot'])
-    if b'WINWORD.EXE' in running.upper():raise RuntimeError('Закройте все окна Word и повторите.')
+    pids=word_pids()
+    if pids:
+        print('Обнаружен WINWORD.EXE (PID '+', '.join(pids)+'). Установка продолжится без закрытия процессов.')
+        print('Изменения вступят в силу при следующем запуске Word. Если версия не обновится, сохраните работу и перезагрузите компьютер.')
     if '--remove' in sys.argv:
         register(dll,True)
         print('Надстройка отключена и удалена из реестра. Локальная папка сохранена:',target)
@@ -70,14 +98,10 @@ def main():
         if not rows or any(len(r)!=4 for r in rows) or not any(r[0]=='Автореферат' for r in rows):
             raise RuntimeError('Проверка демонстрационных данных не пройдена.')
         print('Модуль проверки работает. Замечаний на демофайлах:',len(rows))
-        target.mkdir(parents=True,exist_ok=True)
-        for f in stage.iterdir():
-            if f.is_file():shutil.copyfile(f,target/f.name)
-        if (ROOT/'settings.json').exists() and not (target/'settings.json').exists():
-            shutil.copyfile(ROOT/'settings.json',target/'settings.json')
+        dll=install_build(stage,target)
     register(dll)
     print('Регистрация завершена. Откройте Demo.docx в Word и найдите вкладку «Аудитор».')
-    print('Папка:',target)
+    print('Папка надстройки:',dll.parent)
 if __name__=='__main__':
     try:main()
     except Exception as e:
