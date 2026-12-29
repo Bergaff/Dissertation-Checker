@@ -74,6 +74,28 @@ class StructureTests(unittest.TestCase):
         for rows in [self.scan(body,disabled=CATEGORIES),self.scan(body,CUSTOM)]:
             self.assertFalse(any(r[0] in CATEGORIES for r in rows))
 
+    def test_appendix_captions(self):
+        title='Сводные результаты контрольных измерений на испытательном стенде за три последовательных периода'
+        body=para('См. таблицу Г.2 и рисунок Д.1.')+para('Таблица Г.2. '+title)+para('Рисунок Д.1 — '+title)
+        body+=para('Продолжение таблицы Г.2 — '+title)+para(title)
+        for profile in (BY,RU):
+            rows=self.scan(body,profile)
+            self.assertFalse([r for r in rows if r[0] in ('Ссылки на рисунки и таблицы','Номера подписей')])
+            self.assertEqual([r[1] for r in rows if r[0]=='Абзацный отступ'],['Абзац 5' if profile==BY else 'Документ'])
+
+    def test_appendix_number_groups(self):
+        body=''.join(para(x) for x in ('Таблица 2 — Описание','Таблица Г.2 — Описание',
+             'Таблица А.1 — Описание','Таблица Г.3 — Описание','Таблица Г.3 — Повтор',
+             'Окончание таблицы Г.3','Таблица Г.2 содержит данные измерений.'))
+        rows=self.scan(body)
+        self.assertEqual([r[1] for r in rows if r[0]=='Номера подписей'],['Абзац 5'])
+        self.assertFalse([r for r in rows if r[0]=='Ссылки на рисунки и таблицы' and 'Г.2' in r[2]])
+
+    def test_caption_with_tab(self):
+        label=para('Таблица#Б.1 – '+'Показатели измерений '*5).replace('#','</w:t><w:tab/><w:t>')
+        rows=self.scan(label+para('Данные в табл. Б.1.'))
+        self.assertFalse([r for r in rows if r[0] in ('Абзацный отступ','Ссылки на рисунки и таблицы')])
+
     def test_navigation(self):
         cs=Path('Addin.cs').read_text(encoding='utf-8')
         self.assertIn('list.MouseClick+=',cs)

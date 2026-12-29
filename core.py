@@ -23,6 +23,15 @@ SETTINGS=pathlib.Path(__file__).with_name('settings.json')
 def category(msg):
     return next((k for k,v in RULES.items() if msg.startswith(v)), None)
 
+# Keep the entire number, including the appendix letter, in both passes.
+CAP_NUMBER=r'(?:[а-яёa-z]\s*\.\s*)?\d+(?:\.\d+)*(?!\w|\.\d)'
+CAPTION=re.compile(r'^(рисунок|рис\.|таблица|табл\.)\s*('+CAP_NUMBER+r')\s*(?:[-–—.:]|$)',re.I)
+CONTINUATION=re.compile(r'^(?:продолжение|окончание)\s+табл(?:ицы|\.)\s*'+CAP_NUMBER+r'\s*(?:[-–—.:]|$)',re.I)
+CAP_REF=re.compile(r'\b(рис(?:унк\w*|унок|\.)|табл(?:иц\w*|\.))\s*('+CAP_NUMBER+r')',re.I)
+
+def caption_number(value):
+    return ''.join(value.split()).upper()
+
 def audit(path, cfg, skip=None):
     by_profile=cfg.get('country','BY')=='BY'
     line_mode=cfg.get('line_mode','either' if by_profile else 'multiple')
@@ -75,14 +84,15 @@ def audit(path, cfg, skip=None):
             if low.strip() in [x.lower() for x in cfg.get("headings",[])]:heading=True
             if re.fullmatch(r'список (литературы|источников|использованных источников)',low):in_bib=True
             if re.fullmatch(r'приложение(?:\s+[а-яa-z0-9])?',low):in_bib=False
-            m=re.match(r'^(рисунок|рис\.|таблица)\s+(\d+(?:\.\d+)*)\s*[-–—.:]',low)
+            label=text_of(p)
+            is_caption=CAPTION.match(label) or CONTINUATION.match(label)
             if len(t)>100:
                 norm=re.sub(r'\s+',' ',low)
                 if norm in seen_text:add('Замечание',loc,'Повтор текста: '+seen_text[norm])
                 else:seen_text[norm]=loc
             if re.search(r'\b(\w{3,})\s+\1\b',low):add('Замечание',loc,'Повтор соседних слов')
             if '  ' in t:add('Замечание',loc,'Двойные пробелы')
-            if p not in cells and not heading and not in_bib and not m and len(t)>80:
+            if p not in cells and not heading and not in_bib and not is_caption and len(t)>80:
                 pc=props(p,'pPr'); rc=props(p,'rPr'); sizes=set(); fonts=set()
                 for r in p.findall(W+'r'):
                     if not ''.join(x.text or '' for x in r.iter(W+'t')).strip():continue
@@ -218,18 +228,19 @@ def analyze(path,cfg,abstract=None):
             chapters.append([int(ch[1]),i,False,False])
         if chapters and re.match(r'^выводы\b|^краткие выводы',low):chapters[-1][2]=True
         if chapters and chapters[-1][2] and any('-А' in k for k in citations(t)):chapters[-1][3]=True
-        cap=re.match(r'^(рисунок|рис\.|таблица)\s*('+num+r')\s*[-—–.:]',low)
-        eq=re.search(r'\(('+num+r')\)\s*[.,;]?\s*$',t) if math or '=' in t else None
+        cap=CAPTION.match(t)
+        continuation=CONTINUATION.match(t)
+        eq=re.search(r'\(('+num+r')\)\s*[.,;]?\s*$',t) if not cap and (math or '=' in t) else None
         if cap or eq:
-            kind,n=('Формула',eq[1]) if eq else ('Таблица' if cap[1]=='таблица' else 'Рисунок',cap[2])
+            kind,n=('Формула',eq[1]) if eq else ('Таблица' if cap[1].lower().startswith('табл') else 'Рисунок',caption_number(cap[2]))
             cat='Формулы' if eq else 'Номера подписей'
             group=(kind,n.rpartition('.')[0])
             if (kind,n) in defs:warn(cat,i,f'{kind} {n} повторяет номер из абзаца {defs[kind,n]}')
             elif group in last and int(n.split('.')[-1])!=last[group]+1:warn(cat,i,f'{kind} {n} — проверьте последовательность')
             defs[kind,n]=i;last[group]=int(n.split('.')[-1])
-        if not cap:
-            for m in re.finditer(r'\b(рис(?:унк\w*|унок|\.)|табл(?:иц\w*|\.))\s*('+num+r')',low):
-                refs.setdefault(('Рисунок' if m[1].startswith('р') else 'Таблица',m[2]),i)
+        if not cap and not continuation:
+            for m in CAP_REF.finditer(t):
+                refs.setdefault(('Рисунок' if m[1].lower().startswith('р') else 'Таблица',caption_number(m[2])),i)
         for n in re.findall(r'(?:формул\w*|выражени\w*|уравнени\w*)\s*\(('+num+r')\)',low):refs.setdefault(('Формула',n),i)
         for x in re.findall(r'\b[А-ЯЁA-Z]{2,9}\b',t):
             if not t.isupper() and x not in ('РБ','ГОСТ','ВАК','СИ','РФ','СССР'):abbr.setdefault(x,i)

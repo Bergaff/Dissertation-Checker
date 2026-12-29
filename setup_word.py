@@ -7,7 +7,7 @@ PROG='DissertationAuditor.Word'
 KEYS=[r'Software\Microsoft\Office\Word\Addins'+'\\'+PROG,
       r'Software\Classes'+'\\'+PROG,
       r'Software\Classes\CLSID'+'\\'+CLSID]
-ASSEMBLY='DissertationAuditor, Version=1.8.1.0, Culture=neutral, PublicKeyToken=null'
+ASSEMBLY='DissertationAuditor, Version=1.8.2.0, Culture=neutral, PublicKeyToken=null'
 def bridge_test(folder):
     data=b''.join(base64.b64encode(str(ROOT/f).encode())+b'\n' for f in ('Demo.docx','Demo_abstract.docx'))
     out=subprocess.check_output([sys.executable,'-E','-s','-B',str(folder/'word_bridge.py')],input=data,cwd=str(folder))
@@ -38,7 +38,7 @@ def register(dll,remove=False):
         server=cls+r'\InprocServer32'
         data=dict(Class='DissertationAuditor.Connect',Assembly=ASSEMBLY,RuntimeVersion='v4.0.30319',CodeBase=dll.as_uri())
         put(server,dict(data,ThreadingModel='Both',**{'':'mscoree.dll'}))
-        put(server+r'\1.8.1.0',data)
+        put(server+r'\1.8.2.0',data)
         put(word,dict(FriendlyName='Dissertation Auditor',Description='Локальная проверка DOCX',LoadBehavior=3))
 def main():
     if os.name!='nt':raise RuntimeError('Требуется Windows.')
