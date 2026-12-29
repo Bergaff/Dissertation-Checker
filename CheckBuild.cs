@@ -18,6 +18,12 @@ class CheckBuild {
   var story=new MockStory{Text=new string('\r',850)+preview.Replace(" ","\u00a0")+"\r"};
   var result=(MockStory)find.Invoke(null,new object[]{story,789,preview,true});
   if(!result.Text.Contains("строка"))throw new Exception("Moved paragraph");
+  string heading="Перечень сокращений и объяснений";
+  story.Text=heading+"\t5"+new string('\r',83)+heading+"\r";
+  foreach(bool changed in new bool[]{false,true}){
+   var selected=(MockStory)find.Invoke(null,new object[]{story,1,heading,changed});
+   if(selected.Text!=heading)throw new Exception("TOC selected instead of heading");
+  }
   story.Text=preview+"\r"+preview;
   try{
    find.Invoke(null,new object[]{story,1,preview,true});

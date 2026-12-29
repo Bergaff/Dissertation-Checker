@@ -1,17 +1,36 @@
 """Install only for the current Windows user. No downloads or Office policy edits."""
 from pathlib import Path
-import sys, os, shutil, subprocess, tempfile, base64, csv
+import sys, os, shutil, subprocess, tempfile, base64, csv, re
 ROOT=Path(__file__).resolve().parent
 CLSID='{847F3312-79C9-49F2-94F3-0DFD4749F43B}'
 PROG='DissertationAuditor.Word'
 KEYS=[r'Software\Microsoft\Office\Word\Addins'+'\\'+PROG,
       r'Software\Classes'+'\\'+PROG,
       r'Software\Classes\CLSID'+'\\'+CLSID]
-ASSEMBLY='DissertationAuditor, Version=1.8.3.0, Culture=neutral, PublicKeyToken=null'
+ASSEMBLY='DissertationAuditor, Version=1.8.4.0, Culture=neutral, PublicKeyToken=null'
 def bridge_test(folder):
     data=b''.join(base64.b64encode(str(ROOT/f).encode())+b'\n' for f in ('Demo.docx','Demo_abstract.docx'))
     out=subprocess.check_output([sys.executable,'-E','-s','-B',str(folder/'word_bridge.py')],input=data,cwd=str(folder))
     return [[base64.b64decode(x,validate=True).decode('utf-8') for x in line.split(b'\t')] for line in out.splitlines()]
+
+def verify_registration(w,server,view,data,delete):
+    # Remove only legacy version records belonging to this COM class.
+    version=data['Assembly'].split('Version=')[1].split(',')[0]
+    with w.OpenKey(w.HKEY_CURRENT_USER,server,0,w.KEY_READ|view) as key:
+        names=[w.EnumKey(key,i) for i in range(w.QueryInfoKey(key)[0])]
+    for name in names:
+        if name==version or not re.fullmatch(r'\d+\.\d+\.\d+\.\d+',name):continue
+        path=server+'\\'+name
+        try:
+            with w.OpenKey(w.HKEY_CURRENT_USER,path,0,w.KEY_READ|view) as key:
+                owned=(w.QueryValueEx(key,'Class')[0]==data['Class'] and
+                       w.QueryValueEx(key,'Assembly')[0].startswith('DissertationAuditor, Version='))
+            if owned:delete(path)
+        except FileNotFoundError:continue
+    for path in (server,server+'\\'+version):
+        with w.OpenKey(w.HKEY_CURRENT_USER,path,0,w.KEY_READ|view) as key:
+            if any(w.QueryValueEx(key,k)[0]!=v for k,v in data.items()):
+                raise RuntimeError('Не удалось подтвердить регистрацию новой версии надстройки.')
 
 def register(dll,remove=False):
     import winreg as w
@@ -38,7 +57,8 @@ def register(dll,remove=False):
         server=cls+r'\InprocServer32'
         data=dict(Class='DissertationAuditor.Connect',Assembly=ASSEMBLY,RuntimeVersion='v4.0.30319',CodeBase=dll.as_uri())
         put(server,dict(data,ThreadingModel='Both',**{'':'mscoree.dll'}))
-        put(server+r'\1.8.3.0',data)
+        put(server+r'\1.8.4.0',data)
+        verify_registration(w,server,view,data,delete)
         put(word,dict(FriendlyName='Dissertation Auditor',Description='Локальная проверка DOCX',LoadBehavior=3))
 def word_pids():
     # Informational only. A Word process may belong to a different session.
@@ -55,7 +75,7 @@ def install_build(stage,target):
     # Never overwrite binaries or scripts in use, even on a same-version reinstall.
     builds=target/'builds'
     builds.mkdir(parents=True,exist_ok=True)
-    folder=Path(tempfile.mkdtemp(prefix='1.8.3-',dir=str(builds)))
+    folder=Path(tempfile.mkdtemp(prefix='1.8.4-',dir=str(builds)))
     try:
         for f in stage.iterdir():
             if f.is_file():shutil.copyfile(f,folder/f.name)
@@ -100,7 +120,7 @@ def main():
         print('Модуль проверки работает. Замечаний на демофайлах:',len(rows))
         dll=install_build(stage,target)
     register(dll)
-    print('Регистрация завершена. Откройте Demo.docx в Word и найдите вкладку «Аудитор».')
+    print('Регистрация 1.8.4 проверена. Перезапустите Word. В окне «Замечания» должна быть версия 1.8.4.')
     print('Папка надстройки:',dll.parent)
 if __name__=='__main__':
     try:main()

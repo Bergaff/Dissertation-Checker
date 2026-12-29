@@ -144,7 +144,8 @@ def inspect_layout(body,cfg,sm,props,attr,cells,emit):
                 if field is not None:return field.get(W+'val','1') not in OFF
             return False
         continuation=False
-        if low in parts or re.fullmatch(r'приложение\s+[а-яa-z]',low):
+        abbreviations=re.fullmatch(r'(?:перечень|список) (?:условных )?сокращений(?: и (?:условных )?(?:обозначений|объяснений|пояснений))?',low)
+        if low in parts or abbreviations or re.fullmatch(r'приложение\s+[а-яa-z]',low):
             group=PART
         elif m:
             group=CHAPTER

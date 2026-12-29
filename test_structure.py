@@ -96,6 +96,11 @@ class StructureTests(unittest.TestCase):
         rows=self.scan(label+para('Данные в табл. Б.1.'))
         self.assertFalse([r for r in rows if r[0] in ('Абзацный отступ','Ссылки на рисунки и таблицы')])
 
+    def test_abbreviations_heading(self):
+        rows=self.scan(para('Перечень сокращений и объяснений','<w:outlineLvl w:val="0"/>'))
+        self.assertTrue(any(r[0]==PART for r in rows))
+        self.assertFalse(any(r[0]==CHAPTER for r in rows))
+
     def test_navigation(self):
         cs=Path('Addin.cs').read_text(encoding='utf-8')
         self.assertIn('list.MouseClick+=',cs)

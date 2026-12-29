@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.8.3.0")]
+[assembly: AssemblyVersion("1.8.4.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,7 +48,7 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8.3'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8.4'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
@@ -132,7 +132,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.8.3";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.8.4";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
@@ -281,7 +281,7 @@ namespace DissertationAuditor {
      if(IsDisposed||Disposing)return;
      running=false;run.Enabled=compare.Enabled=true;
      if(e.Error!=null){status.Text="Не удалось проверить документ";Warn(e.Error.Message);return;}
-     Text="Аудитор  •  "+profileName;
+     Text="Аудитор 1.8.4  •  "+profileName;
      rows=(List<Issue>)e.Result;source=path;stamp=version;abstractPath=other;abstractStamp=version2;
      changing=true;categories.Items.Clear();categories.Items.Add("Все причины");
      foreach(string c in rows.Select(r=>r.Fields[0]).Distinct().OrderBy(x=>x))categories.Items.Add(c);
@@ -295,15 +295,19 @@ namespace DissertationAuditor {
   }
   // Read the main story once instead of making a COM call per paragraph.
   // Cell markers and fields can shift this estimate. Always verify the live Range.
-  internal static int Locate(string story,string text){
+  internal static int Locate(string story,string text,out bool exact){
+   int full=0;
    int found=0,index=0;
    foreach(string line in story.Split('\r')){
     index++;
-    if(!Normalize(line).StartsWith(text,StringComparison.Ordinal))continue;
-    if(found!=0)return -1;
-    found=index;
+    string normalized=Normalize(line);
+    if(!normalized.StartsWith(text,StringComparison.Ordinal))continue;
+    // A TOC entry often adds a page number after the same heading.
+    if(normalized==text)full=full==0?index:-1;
+    found=found==0?index:-1;
    }
-   return found;
+   exact=full!=0;
+   return exact?full:found;
   }
   static object FindParagraph(dynamic doc,int n,string preview,bool changed){
    string text=Normalize(preview);
@@ -312,9 +316,10 @@ namespace DissertationAuditor {
    int count=paragraphs.Count;
    if(!changed && n>0 && n<=count){
     dynamic original=paragraphs[n].Range;
-    if(Normalize((string)original.Text).StartsWith(text,StringComparison.Ordinal))return original;
+    if(Normalize((string)original.Text)==text)return original;
    }
-   int hint=Locate((string)doc.Content.Text,text);
+   bool exact;
+   int hint=Locate((string)doc.Content.Text,text,out exact);
    const string ambiguous="Несколько совпадений. Используйте «Копировать начало» и Ctrl+F.";
    if(hint<0)throw new Exception(ambiguous);
    var visited=new HashSet<int>();
@@ -325,7 +330,8 @@ namespace DissertationAuditor {
      foreach(int i in new int[]{center+delta,center-delta}){
       if(i<1 || i>count || !visited.Add(i))continue;
       dynamic range=paragraphs[i].Range;
-      if(!Normalize((string)range.Text).StartsWith(text,StringComparison.Ordinal))continue;
+      string live=Normalize((string)range.Text);
+      if(exact ? live!=text : !live.StartsWith(text,StringComparison.Ordinal))continue;
       if(hint>0)return range;
       if(match!=null)throw new Exception(ambiguous);
       match=range;
@@ -363,7 +369,7 @@ namespace DissertationAuditor {
      if(length>0)target.End=(int)target.End-(content.Length-length);
     }
     doc.Activate();target.Select();app.ActiveWindow.ScrollIntoView(target,true);
-    if(automatic && !IsDisposed){Activate();list.Focus();}
+    // Keep focus in Word so the selected text stays visible.
    }catch(Exception e){
     if(automatic && list.SelectedItems.Count==1)
      detail.Text=e.Message+Environment.NewLine+String.Join(Environment.NewLine,((Issue)list.SelectedItems[0].Tag).Fields);

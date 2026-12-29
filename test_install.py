@@ -36,3 +36,24 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(data_dir(second.parent),target)
             self.assertEqual((data_dir(first.parent)/'settings.json').read_bytes(),b'custom')
             self.assertEqual(data_dir(stage),stage)
+
+    def test_registration_cleanup_and_verification(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        w=Mock(KEY_READ=1)
+        data=dict(Class='DissertationAuditor.Connect',Assembly=setup.ASSEMBLY,CodeBase='new.dll')
+        version=setup.ASSEMBLY.split('Version=')[1].split(',')[0]
+        names=['1.8.0.0',version,'Other','0.0.0.1']
+        records={'server':data,'server/'+version:dict(data),
+                 'server/1.8.0.0':dict(data,CodeBase='old.dll'),
+                 'server/0.0.0.1':dict(data,Class='Other')}
+        w.OpenKey.side_effect=lambda root,path,*args:nullcontext(records[path.replace(chr(92),'/')])
+        w.QueryInfoKey.return_value=(len(names),0,0)
+        w.EnumKey.side_effect=lambda key,i:names[i]
+        w.QueryValueEx.side_effect=lambda key,name:(key[name],1)
+        deleted=[]
+        setup.verify_registration(w,'server',0,data,deleted.append)
+        self.assertEqual(deleted,[r'server\1.8.0.0'])
+        records['server/'+version]['CodeBase']='wrong.dll'
+        with self.assertRaises(RuntimeError):
+            setup.verify_registration(w,'server',0,data,deleted.append)
