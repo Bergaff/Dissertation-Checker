@@ -23,7 +23,8 @@ def category(msg):
     return next((k for k,v in RULES.items() if msg.startswith(v)), None)
 
 def audit(path, cfg):
-    ru=cfg.get('country')=='RU'
+    by_profile=cfg.get('country','BY')=='BY'
+    line_mode=cfg.get('line_mode','either' if by_profile else 'multiple')
     manual_indent=False
     issues=[]; counts=collections.Counter(); paras=[]; captions=collections.defaultdict(list); refs=set(); bib=set(); in_bib=False
     previews={}
@@ -83,10 +84,12 @@ def audit(path, cfg):
                     add('Проверить',loc,f'Размер шрифта: {sorted(sizes)}, ожидается {expected} пт')
                 if cfg['font'] and any(x.casefold()!=cfg['font'].casefold() for x in fonts):add('Проверить',loc,'Шрифт: '+', '.join(sorted(fonts))+' → '+cfg['font'])
                 line=attr(pc,'spacing','line'); rule=attr(pc,'spacing','lineRule')
-                if ru:
+                if line_mode=='multiple':
                     if line is None:add('Ограничение',loc,'Интервал не определён в DOCX, проверьте вручную')
                     elif rule not in (None,'auto') or abs(int(line)/240-cfg['line'])>0.01:
                         add('Проверить',loc,f'Интервал — ожидается множитель {cfg["line"]:g}')
+                elif line_mode=='exact' and (rule!='exact' or not line or not line.isdigit()):
+                    add('Проверить',loc,f'Интервал — ожидается точно {cfg["line"]:g} пт')
                 elif rule=='exact' and line and line.isdigit():
                     if abs(int(line)/20-cfg['line'])>0.1:add('Проверить',loc,f'Интервал {int(line)/20:g} пт, ожидается {cfg["line"]:g} пт')
                 elif rule not in (None,'auto') or line not in (None,'240'):add('Проверить',loc,f'Интервал — ожидается одинарный или фиксированный {cfg["line"]:g} пт')
@@ -106,12 +109,12 @@ def audit(path, cfg):
                 v=val(mar,k)
                 if v and abs(int(v)*2.54/1440-cfg[k])>0.06:add('Проверить',f'Раздел {j}',f'Поле {label}: {int(v)*2.54/1440:.2f} см; ожидается {cfg[k]}')
             sz=s.find(W+'pgSz'); w=val(sz,'w'); h=val(sz,'h')
-            if w and h and not any(abs(int(w)-x)<30 and abs(int(h)-y)<30 for x,y in ([(11906,16838),(16838,11906)]+([] if ru else [(16838,23811),(23811,16838)]))):add('Проверить',f'Раздел {j}','Формат отличается от А4' if ru else 'Формат отличается от А4/А3 (п. 20)')
+            if w and h and not any(abs(int(w)-x)<30 and abs(int(h)-y)<30 for x,y in ([(11906,16838),(16838,11906)]+([] if not by_profile else [(16838,23811),(23811,16838)]))):add('Проверить',f'Раздел {j}','Формат отличается от А4' if not by_profile else 'Формат отличается от А4/А3 (п. 20)')
         counts['Таблицы']=len(list(root.iter(W+'tbl'))); counts['Рисунки (объекты)']=len(list(root.iter(W+'drawing')))
         if manual_indent:add('Ограничение','Документ','Отступ первой строки — вручную сверьте 5 знаков и единообразие. В DOCX не везде задано число знаков.')
         for term in cfg.get('headings') or ['содержание','введение','общая характеристика работы','заключение','список использованных источников','библиографический список','список публикаций соискателя ученой степени','основные научные результаты диссертации','рекомендации по практическому использованию результатов']:
             if not any(term.lower().replace('ё','е') == t.lower().replace('ё','е').strip() for t in paras):add('Проверить','Структура','Не распознан заголовок: '+term.lower())
-    if not ru:add('Ограничение','Объем','Пункты 10, 21: введение до 6 страниц, кандидатская обычно до 100 страниц без иллюстраций, таблиц, списка литературы и приложений. Требуется ручной подсчет в Word.')
+    if by_profile:add('Ограничение','Объем','Пункты 10, 21: введение до 6 страниц, кандидатская обычно до 100 страниц без иллюстраций, таблиц, списка литературы и приложений. Требуется ручной подсчет в Word.')
     return counts,issues
 
 CHECKS=['Цель и задачи согласованы с выводами','Научная новизна отделена от практической значимости','Описаны назначение прибора и условия эксплуатации','Обоснованы метрологические характеристики и погрешность','Описаны калибровка, воспроизводимость и неопределённость','Обоснованы выборка, статистика и критерии сравнения (если применимо)','Описаны риски, безопасность и применимые стандарты','Указаны этические разрешения и согласие (если применимо)','Сравнение с аналогами подтверждено источниками','Ограничения исследования и область применимости сформулированы']
@@ -255,8 +258,8 @@ def analyze(path,cfg,abstract=None):
             for v,m in values(t):
                 if v not in nums:warn('Автореферат',i,'В основном тексте не найдено значение '+m[0],other)
             for k in citations(t):
-                if cfg.get('country')!='RU' and '-' in k and k not in bib:warn('Автореферат',i,'Сверьте номер публикации '+k,other)
-        for term in ['цель','научная новизна','положения, выносимые на защиту']+([] if cfg.get('country')=='RU' else ['основные научные результаты']):
+                if cfg.get('country','BY')=='BY' and '-' in k and k not in bib:warn('Автореферат',i,'Сверьте номер публикации '+k,other)
+        for term in ['цель','научная новизна','положения, выносимые на защиту']+([] if cfg.get('country','BY')!='BY' else ['основные научные результаты']):
             if term in full.lower() and not any(term in t.lower() for t,_ in other.values()):warn('Автореферат',0,'Не найдена формулировка «'+term+'» в автореферате')
     counts['Формулы с номером']=sum(k=='Формула' for k,n in defs)
     return counts,rows,doc

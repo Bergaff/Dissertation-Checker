@@ -10,7 +10,7 @@ def table(headers,data):
     return '<table>'+row('th',headers)+''.join(row('td',r) for r in data)+'</table>'
 
 def report(s,checks,matrix,review):
-    h=['<!doctype html><html lang="ru"><meta charset="utf-8"><title>Dissertation Auditor 1.5</title><style>body{font:16px/1.45 Segoe UI,sans-serif;color:#173353;margin:4%}table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}td,th{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid #ccd}th{background:#e5f1ef}pre{white-space:pre-wrap}h2{color:#14685d}</style><h1>Dissertation Auditor 1.5</h1>']
+    h=['<!doctype html><html lang="ru"><meta charset="utf-8"><title>Dissertation Auditor 1.6</title><style>body{font:16px/1.45 Segoe UI,sans-serif;color:#173353;margin:4%}table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}td,th{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid #ccd}th{background:#e5f1ef}pre{white-space:pre-wrap}h2{color:#14685d}</style><h1>Dissertation Auditor 1.6</h1>']
     def p(t):h.append('<p>'+html.escape(str(t))+'</p>')
     p(s['name']+' • Автореферат — '+s['ref'])
     p(s['cfg'].get('name','Профиль оформления')+'. Требуется экспертная проверка. Отчёт содержит фрагменты работы.')
@@ -80,7 +80,7 @@ def visible_indices(rows,filters,order=None):
     return ids
 
 def main():
-    win=tk.Tk();win.title('Dissertation Auditor 1.5')
+    win=tk.Tk();win.title('Dissertation Auditor 1.6')
     win.geometry(f'{min(1260,win.winfo_screenwidth()-35)}x{min(820,win.winfo_screenheight()-90)}')
     win.minsize(800,560)
     style=ttk.Style()
@@ -88,7 +88,7 @@ def main():
     style.configure('TNotebook.Tab',padding=(10,6))
     f=ttk.Frame(win,padding=12);f.pack(fill='both',expand=True)
     top=ttk.Frame(f);top.pack(fill='x')
-    ttk.Label(top,text='Dissertation Auditor   1.5',font=('Segoe UI',18,'bold'),foreground='#154e55').pack(side='left')
+    ttk.Label(top,text='Dissertation Auditor   1.6',font=('Segoe UI',18,'bold'),foreground='#154e55').pack(side='left')
     def btn(parent,label,cmd,side='left'):
         b=ttk.Button(parent,text=label,command=cmd);b.pack(side=side,padx=3,pady=3);return b
     def picker(label):
