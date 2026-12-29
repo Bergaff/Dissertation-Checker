@@ -8,6 +8,17 @@ class WordTests(unittest.TestCase):
         rows=bridge_test(ROOT)
         native=analyze(ROOT/'Demo.docx',cfg,ROOT/'Demo_abstract.docx')[1]
         self.assertEqual(rows,[list(r) for r in native])
+    def test_latex_entry_points(self):
+        source=(ROOT/'Addin.cs').read_text(encoding='utf-8')
+        ribbon=ET.fromstring(re.search('(<customUI .*?</customUI>)',source,re.S)[1])
+        button=ribbon.find(".//{*}group[@id='daImport']/{*}button[@id='daTex']")
+        self.assertIsNotNone(button)
+        self.assertEqual(button.get('size'),'large')
+        self.assertEqual(button.get('onAction'),'ImportTex')
+        self.assertIn('ActionButton(bar,"LaTeX → Word",Connect.OpenTexImporter)',source)
+        self.assertIn('void ImportTex(object button){OpenTexImporter();}',source)
+        self.assertIn("'latex_import.py'",(ROOT/'setup_word.py').read_text(encoding='utf-8'))
+
     def test_ribbon(self):
         source=(ROOT/'Addin.cs').read_text(encoding='utf-8')
         ribbon=ET.fromstring(re.search('(<customUI .*?</customUI>)',source,re.S)[1])

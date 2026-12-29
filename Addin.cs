@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.7.1.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,13 +48,16 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.7'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.7.1'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
-   <button id='daTex' label='LaTeX → Word' onAction='ImportTex'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
    <button id='daProfile' label='Требования…' onAction='Requirements'/>
    <button id='daApp' label='Полная программа' onAction='Full'/>
+   </group>
+   <group id='daImport' label='Импорт'>
+   <button id='daTex' label='LaTeX → Word' size='large' imageMso='FileOpen' onAction='ImportTex'
+    screentip='Импортировать проект LaTeX' supertip='Выберите главный файл .tex, чтобы создать новый документ Word с помощью Pandoc.'/>
    </group></tab></tabs></ribbon></customUI>";
   }
   public void OnConnection(object app,int mode,object addin,ref Array custom){application=app;}
@@ -83,7 +86,12 @@ namespace DissertationAuditor {
     }
    }catch(Exception e){MessageBox.Show(e.Message,"Литература");}
   }
-  public void ImportTex(object button){try{Process.Start(Python("latex_import.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
+  public void ImportTex(object button){OpenTexImporter();}
+  internal static void OpenTexImporter(){
+   try{
+    using(var process=Process.Start(Python("latex_import.py"))){}
+   }catch(Exception e){MessageBox.Show(e.Message,"LaTeX → Word");}
+  }
   public void Requirements(object button){try{Process.Start(Python("profiles.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
   public void Full(object button){try{Process.Start(Python("auditor.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
   void Open(bool run){
@@ -124,7 +132,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.7";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.7.1";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
@@ -136,6 +144,9 @@ namespace DissertationAuditor {
    run=ActionButton(bar,"Проверить активный DOCX",Run);
    compare=ActionButton(bar,"С авторефератом…",Compare);
    ActionButton(bar,"Перейти  ↵",Jump);
+   var importTex=ActionButton(bar,"LaTeX → Word",Connect.OpenTexImporter);
+   importTex.Name="daImportTex";
+   importTex.AccessibleDescription="Создать новый DOCX из проекта LaTeX";
    status.Text="Откройте сохранённую диссертацию в Word.";status.AutoSize=true;
    status.ForeColor=Color.Teal;status.Margin=new Padding(5,6,5,6);layout.Controls.Add(status,0,1);
    FlowLayoutPanel filters=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};
