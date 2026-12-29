@@ -1,3 +1,4 @@
+from structure import inspect_layout, CATEGORIES, text_of, clean
 from mendeley import read_docx
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -22,7 +23,7 @@ SETTINGS=pathlib.Path(__file__).with_name('settings.json')
 def category(msg):
     return next((k for k,v in RULES.items() if msg.startswith(v)), None)
 
-def audit(path, cfg):
+def audit(path, cfg, skip=None):
     by_profile=cfg.get('country','BY')=='BY'
     line_mode=cfg.get('line_mode','either' if by_profile else 'multiple')
     manual_indent=False
@@ -50,12 +51,23 @@ def audit(path, cfg):
                 if v is not None:return v
         body=root.find(W+'body'); seen_text={}; headings=[]
         cells={p for table in body.iter(W+'tbl') for p in table.iter(W+'p')}
-        for i,p in enumerate(body.iter(W+'p'),1):
+        all_paras=list(body.iter(W+'p'))
+        def emit(group,i,message):
+            if group not in cfg.get('disabled',[]):
+                issues.append((group,f'Абзац {i}',message,text_of(all_paras[i-1])[:160]))
+        special,excluded=inspect_layout(body,cfg,sm,props,attr,cells,emit)
+        if skip is not None:skip.update(excluded)
+        for i,p in enumerate(all_paras,1):
             t=''.join(x.text or '' for x in p.iter(W+'t')).strip(); loc=f'Абзац {i}'
             if not t:continue
             preview=re.sub(r"\s+", " ", t).strip()
             previews[loc]=preview[:160]+("…" if len(preview)>160 else "")
-            paras.append(t); counts['Абзацы']+=1; counts['Слова']+=len(t.split())
+            counts['Абзацы']+=1; counts['Слова']+=len(t.split())
+            if i in excluded:continue
+            paras.append(text_of(p))
+            if clean(text_of(p)) in ('список литературы','список источников','список использованных источников','библиографический список'):in_bib=True
+            if re.fullmatch(r'приложение(?:\s+[а-яa-z0-9])?',clean(t)):in_bib=False
+            if i in special:continue
             low=t.lower(); pp=p.find(W+'pPr'); sid=val(pp.find(W+'pStyle')) if pp is not None else None
             sn=val(sm[sid].find(W+'name')) if sid in sm else ''
             heading=bool(re.search(r'heading|заголовок',sn or '',re.I)) or bool(re.match(r'^(введение|заключение|список (литературы|источников|использованных источников)|оглавление|содержание|глава\s+\d+)',low))
@@ -113,7 +125,7 @@ def audit(path, cfg):
         counts['Таблицы']=len(list(root.iter(W+'tbl'))); counts['Рисунки (объекты)']=len(list(root.iter(W+'drawing')))
         if manual_indent:add('Ограничение','Документ','Отступ первой строки — вручную сверьте 5 знаков и единообразие. В DOCX не везде задано число знаков.')
         for term in cfg.get('headings') or ['содержание','введение','общая характеристика работы','заключение','список использованных источников','библиографический список','список публикаций соискателя ученой степени','основные научные результаты диссертации','рекомендации по практическому использованию результатов']:
-            if not any(term.lower().replace('ё','е') == t.lower().replace('ё','е').strip() for t in paras):add('Проверить','Структура','Не распознан заголовок: '+term.lower())
+            if not any(clean(term)==clean(t) for t in paras):add('Проверить','Структура','Не распознан заголовок: '+term.lower())
     if by_profile:add('Ограничение','Объем','Пункты 10, 21: введение до 6 страниц, кандидатская обычно до 100 страниц без иллюстраций, таблиц, списка литературы и приложений. Требуется ручной подсчет в Word.')
     return counts,issues
 
@@ -123,7 +135,7 @@ from pathlib import Path
 from collections import defaultdict
 from decimal import Decimal
 M='{http://schemas.openxmlformats.org/officeDocument/2006/math}'
-EXTRA=['Mendeley','Формулы','Публикации автора','Сокращения','Единицы','Сверка чисел','Обозначения','Автореферат','Главы и выводы']
+EXTRA=CATEGORIES+['Mendeley','Формулы','Публикации автора','Сокращения','Единицы','Сверка чисел','Обозначения','Автореферат','Главы и выводы']
 COLS=['Задача','Новизна / н. п.','Доказательство','Вывод','Публикация / н. п.']
 CHECKS += [
  'Тема, цель, объект и предмет согласованы с паспортом специальности',
@@ -168,7 +180,8 @@ def citations(t):
                     for n in range(a,b+1): yield str(n)+('-А' if m[3] else '')
 
 def analyze(path,cfg,abstract=None):
-    counts,old=audit(path,cfg)
+    skip=set()
+    counts,old=audit(path,cfg,skip)
     rows=[(category(msg) or level,loc,msg,prev) for level,loc,msg,prev in old]
     doc=paragraphs(path)
     other=paragraphs(abstract) if abstract else {}
@@ -186,8 +199,9 @@ def analyze(path,cfg,abstract=None):
             warn('Mendeley',i if i in doc else 0,message)
     chapters=[];mode=''
     for i,(t,math) in doc.items():
+        if i in skip:continue
         low=' '.join(t.lower().replace('ё','е').split())
-        if low in ['список использованных источников','библиографический список','список литературы','список источников']:mode='lit'
+        if clean(low) in ['список использованных источников','библиографический список','список литературы','список источников']:mode='lit'
         if low in ('список публикаций соискателя ученой степени','список публикаций соискателя'):mode='author'
         if re.fullmatch(r'приложение(?:\s+[а-яa-z0-9])?',low):mode=''
         if mode:

@@ -31,7 +31,7 @@ class TestProfiles(unittest.TestCase):
             z.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Размер шрифта 12–14 пунктов. Абзацный отступ 1,25 см.</w:t></w:r></w:p></w:body></w:document>')
         self.assertEqual(parse_text(f)[0],dict(size_min=12,size=14,indent=1.25))
     def test_named(self):
-        for f in ('mendeley.py','core.py','word_bridge.py','profiles.py'):shutil.copy(f,self.d)
+        for f in ('structure.py','mendeley.py','core.py','word_bridge.py','profiles.py'):shutil.copy(f,self.d)
         shutil.copy('RU_GOST.json',self.d/'active_profile.json')
         result=subprocess.check_output([sys.executable,'word_bridge.py','--named'],cwd=self.d,input=b64encode(str(Path('Demo.docx').resolve()).encode())+b'\n')
         self.assertEqual(b64decode(result.splitlines()[0][1:]).decode(),RU['name'])

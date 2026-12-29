@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.7.1.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,7 +48,7 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.7.1'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
@@ -132,7 +132,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.7.1";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.8";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
@@ -167,7 +167,14 @@ namespace DissertationAuditor {
     if(changing)return;
     if(list.SelectedItems.Count==1)detail.Text=String.Join(Environment.NewLine,((Issue)list.SelectedItems[0].Tag).Fields);
     else detail.Text="Выделено строк — "+list.SelectedItems.Count;};
-   list.DoubleClick+=(o,e)=>Jump();
+   list.MouseClick+=(o,e)=>{
+    if(e.Button!=MouseButtons.Left || Control.ModifierKeys!=Keys.None || changing || running)return;
+    var hit=list.GetItemAt(e.X,e.Y);
+    if(hit==null || !hit.Selected || list.SelectedItems.Count!=1)return;
+    var row=(Issue)hit.Tag;
+    if(!Regex.IsMatch(row.Fields[1],@"^(Абзац|Автореферат|Раздел) \d+$"))return;
+    Navigate(true);
+   };
    list.KeyDown+=(o,e)=>{
     if(e.KeyCode==Keys.Delete)HideRows();
     else if(e.Control&&e.KeyCode==Keys.Z)UndoRows();
@@ -213,7 +220,7 @@ namespace DissertationAuditor {
     }
     foreach(var r in visible)list.Items.Add(new ListViewItem(r.Fields){Tag=r});
     status.Text=Path.GetFileName(source)+"   •   Показано "+list.Items.Count+" из "+rows.Count+"   •   Скрыто "+rows.Count(r=>r.Hidden)+(abstractPath==""?"":"   •   С авторефератом");
-    detail.Text="Двойной щелчок или Enter — перейти к абзацу. Ctrl и Shift — выделить несколько строк.";
+    detail.Text="Щелчок или Enter — перейти к абзацу. Ctrl и Shift — выделить несколько строк.";
    }finally{list.EndUpdate();changing=false;}
   }
   static string Stamp(string path){
@@ -286,7 +293,8 @@ namespace DissertationAuditor {
   static string Normalize(string s){
    return Regex.Replace(s.Trim().TrimEnd('…'),@"[\s\x07\u00ad]+","").ToLowerInvariant();
   }
-  void Jump(){
+  void Jump(){Navigate(false);}
+  void Navigate(bool automatic){
    try{
     if(list.SelectedItems.Count!=1){Warn("Выберите одно замечание.");return;}
     string[] f=((Issue)list.SelectedItems[0].Tag).Fields;
@@ -328,7 +336,11 @@ namespace DissertationAuditor {
      if(length>0)target.End=target.Start+length;
     }
     doc.Activate();target.Select();app.ActiveWindow.ScrollIntoView(target,true);
-   }catch(Exception e){Warn(e.Message);}
+    if(automatic && !IsDisposed){Activate();list.Focus();}
+   }catch(Exception e){
+    if(automatic)detail.Text=e.Message+Environment.NewLine+detail.Text;
+    else Warn(e.Message);
+   }
   }
  }
 }
