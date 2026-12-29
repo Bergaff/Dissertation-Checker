@@ -12,7 +12,7 @@ class WordTests(unittest.TestCase):
         source=(ROOT/'Addin.cs').read_text(encoding='utf-8')
         ribbon=ET.fromstring(re.search('(<customUI .*?</customUI>)',source,re.S)[1])
         buttons=ribbon.findall('.//{*}button')
-        self.assertEqual(len(buttons),5)
+        self.assertEqual(len(buttons),6)
         for button in buttons:
             self.assertIn('public void '+button.get('onAction')+'(',source)
         self.assertIn(CLSID.strip('{}'),source)

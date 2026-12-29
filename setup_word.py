@@ -7,7 +7,7 @@ PROG='DissertationAuditor.Word'
 KEYS=[r'Software\Microsoft\Office\Word\Addins'+'\\'+PROG,
       r'Software\Classes'+'\\'+PROG,
       r'Software\Classes\CLSID'+'\\'+CLSID]
-ASSEMBLY='DissertationAuditor, Version=1.6.0.0, Culture=neutral, PublicKeyToken=null'
+ASSEMBLY='DissertationAuditor, Version=1.7.0.0, Culture=neutral, PublicKeyToken=null'
 def bridge_test(folder):
     data=b''.join(base64.b64encode(str(ROOT/f).encode())+b'\n' for f in ('Demo.docx','Demo_abstract.docx'))
     out=subprocess.check_output([sys.executable,'-E','-s','-B',str(folder/'word_bridge.py')],input=data,cwd=str(folder))
@@ -38,7 +38,7 @@ def register(dll,remove=False):
         server=cls+r'\InprocServer32'
         data=dict(Class='DissertationAuditor.Connect',Assembly=ASSEMBLY,RuntimeVersion='v4.0.30319',CodeBase=dll.as_uri())
         put(server,dict(data,ThreadingModel='Both',**{'':'mscoree.dll'}))
-        put(server+r'\1.6.0.0',data)
+        put(server+r'\1.7.0.0',data)
         put(word,dict(FriendlyName='Dissertation Auditor',Description='Локальная проверка DOCX',LoadBehavior=3))
 def main():
     if os.name!='nt':raise RuntimeError('Требуется Windows.')
@@ -55,7 +55,7 @@ def main():
     if not compiler.exists():raise RuntimeError('Не найден компилятор .NET Framework 4.x (csc.exe).')
     with tempfile.TemporaryDirectory() as tmp:
         stage=Path(tmp)
-        for file in ['mendeley.py','profiles.py','RU_GOST.json','word_bridge.py','core.py','auditor.py','START.bat','Addin.cs']:
+        for file in ['latex_import.py','mendeley.py','profiles.py','RU_GOST.json','word_bridge.py','core.py','auditor.py','START.bat','Addin.cs']:
             shutil.copyfile(ROOT/file,stage/file)
         (stage/'python.txt').write_text(sys.executable,encoding='utf-8')
         subprocess.run([str(compiler),'/nologo','/codepage:65001','/target:library','/platform:anycpu',

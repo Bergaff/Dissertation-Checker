@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -30,6 +30,7 @@ namespace DissertationAuditor {
  public interface ICommands {
   [DispId(101)] void Audit([MarshalAs(UnmanagedType.IDispatch)] object button);
   [DispId(102)] void Results([MarshalAs(UnmanagedType.IDispatch)] object button);
+  [DispId(106)] void ImportTex([MarshalAs(UnmanagedType.IDispatch)] object button);
   [DispId(105)] void Literature([MarshalAs(UnmanagedType.IDispatch)] object button);
   [DispId(104)] void Requirements([MarshalAs(UnmanagedType.IDispatch)] object button);
   [DispId(103)] void Full([MarshalAs(UnmanagedType.IDispatch)] object button);
@@ -47,9 +48,10 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.6'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.7'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
+   <button id='daTex' label='LaTeX → Word' onAction='ImportTex'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
    <button id='daProfile' label='Требования…' onAction='Requirements'/>
    <button id='daApp' label='Полная программа' onAction='Full'/>
@@ -81,6 +83,7 @@ namespace DissertationAuditor {
     }
    }catch(Exception e){MessageBox.Show(e.Message,"Литература");}
   }
+  public void ImportTex(object button){try{Process.Start(Python("latex_import.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
   public void Requirements(object button){try{Process.Start(Python("profiles.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
   public void Full(object button){try{Process.Start(Python("auditor.py"));}catch(Exception e){MessageBox.Show(e.Message);}}
   void Open(bool run){
@@ -121,7 +124,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.6";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.7";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
