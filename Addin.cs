@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.8.4.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,7 +48,7 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.8.4'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.9.0'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
@@ -113,7 +113,11 @@ namespace DissertationAuditor {
  internal class Issue {
   public string[] Fields;
   public bool Hidden;
-  public Issue(string[] f){Fields=f;}
+  public string Token;
+  public long Batch;
+  public Issue(string[] f){
+   Fields=f.Take(4).ToArray();Token=f[4];Batch=long.Parse(f[5]);Hidden=Batch>0;
+  }
  }
  internal class AuditWindow:Form {
   dynamic app;
@@ -124,7 +128,9 @@ namespace DissertationAuditor {
   ComboBox categories=new ComboBox();
   TextBox query=new TextBox(),detail=new TextBox();
   Label status=new Label();
-  Button run,compare;
+  Button run,compare,toggleHidden;
+  bool viewingHidden=false;
+  string storageWarning="";
   bool running=false,changing=false;
   int column=-1;bool reverse;
   Button ActionButton(FlowLayoutPanel bar,string label,Action action){
@@ -132,7 +138,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.8.4";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.9.0";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
@@ -157,6 +163,7 @@ namespace DissertationAuditor {
    filters.Controls.Add(new Label{Text="Поиск",AutoSize=true,Margin=new Padding(5,7,0,0)});
    query.Width=180;filters.Controls.Add(query);
    ActionButton(filters,"Сбросить",()=>{column=-1;query.Clear();categories.SelectedIndex=0;Render();});
+   toggleHidden=ActionButton(filters,"Скрытые",()=>{viewingHidden=!viewingHidden;Render();});
    categories.SelectedIndexChanged+=(o,e)=>Render();query.TextChanged+=(o,e)=>Render();
    list.View=View.Details;list.FullRowSelect=true;list.MultiSelect=true;
    list.Dock=DockStyle.Fill;list.HideSelection=false;list.GridLines=true;
@@ -186,7 +193,8 @@ namespace DissertationAuditor {
    layout.Controls.Add(detail,0,4);
    FlowLayoutPanel actions=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true};
    layout.Controls.Add(actions,0,5);
-   ActionButton(actions,"Скрыть (Del)",HideRows);ActionButton(actions,"Вернуть (Ctrl+Z)",UndoRows);
+   ActionButton(actions,"Скрыть / вернуть (Del)",HideRows);
+   ActionButton(actions,"Вернуть все",ResetHidden);ActionButton(actions,"Вернуть (Ctrl+Z)",UndoRows);
    ActionButton(actions,"Копировать начало",()=>{
     if(list.SelectedItems.Count==1){
      string t=((Issue)list.SelectedItems[0].Tag).Fields[3].TrimEnd('…');
@@ -194,15 +202,46 @@ namespace DissertationAuditor {
     }});
   }
   void Warn(string message){MessageBox.Show(this,message,"Аудитор");}
+  bool Persist(string action,IEnumerable<Issue> group){
+   if(running || source=="")return false;
+   try{
+    var start=Connect.Python("hidden.py");
+    start.Arguments+=" "+action;
+    start.RedirectStandardInput=true;start.RedirectStandardOutput=true;
+    using(var process=Process.Start(start)){
+     process.StandardInput.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(source)));
+     foreach(var row in group)process.StandardInput.WriteLine(row.Token);
+     process.StandardInput.Close();
+     string result=process.StandardOutput.ReadToEnd().Trim();
+     process.WaitForExit();
+     if(process.ExitCode!=0 || result!="OK")throw new IOException("Проверьте доступ к локальному хранилищу.");
+    }
+    return true;
+   }catch(Exception e){Warn("Изменения скрытых замечаний не сохранены. "+e.Message);return false;}
+  }
+  void ResetHidden(){
+   if(running || source=="")return;
+   if(MessageBox.Show(this,"Вернуть все скрытые замечания для "+Path.GetFileName(source)+" на всех проверках и профилях?","Аудитор",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+   if(!Persist("clear",Enumerable.Empty<Issue>()))return;
+   foreach(var row in rows)row.Hidden=false;
+   history.Clear();viewingHidden=false;Render();
+  }
   void HideRows(){
    var group=list.SelectedItems.Cast<ListViewItem>().Select(x=>(Issue)x.Tag).ToList();
-   if(group.Count==0)return;
-   foreach(var row in group)row.Hidden=true;
-   history.Push(group);Render();
+   if(group.Count==0 || !Persist(viewingHidden?"restore":"hide",group))return;
+   foreach(var row in group)row.Hidden=!viewingHidden;
+   if(!viewingHidden)history.Push(group);
+   else{
+    var restored=new HashSet<Issue>(group);
+    foreach(var batch in history)batch.RemoveAll(restored.Contains);
+   }
+   Render();
   }
   void UndoRows(){
-   if(history.Count==0)return;
-   var group=history.Pop();foreach(var row in group)row.Hidden=false;Render();
+   while(history.Count>0 && history.Peek().Count==0)history.Pop();
+   if(history.Count==0 || !Persist("restore",history.Peek()))return;
+   var group=history.Pop();foreach(var row in group)row.Hidden=false;
+   viewingHidden=false;Render();
    var set=new HashSet<Issue>(group);
    foreach(ListViewItem item in list.Items)if(set.Contains((Issue)item.Tag))item.Selected=true;
   }
@@ -213,14 +252,15 @@ namespace DissertationAuditor {
    try{
     list.Items.Clear();
     string term=Fold(query.Text.Trim());
-    var visible=rows.Where(r=>!r.Hidden&&(categories.SelectedIndex<=0||r.Fields[0]==categories.Text)&&r.Fields.Any(f=>Fold(f).Contains(term)));
+    toggleHidden.Text=viewingHidden?"К открытым":"Скрытые";
+    var visible=rows.Where(r=>r.Hidden==viewingHidden&&(categories.SelectedIndex<=0||r.Fields[0]==categories.Text)&&r.Fields.Any(f=>Fold(f).Contains(term)));
     if(column>=0){
      Func<Issue,string> key=r=>Regex.Replace(r.Fields[column],@"\d+",m=>m.Value.PadLeft(12,'0'));
      visible=reverse?visible.OrderByDescending(key):visible.OrderBy(key);
     }
     foreach(var r in visible)list.Items.Add(new ListViewItem(r.Fields){Tag=r});
     status.Text=Path.GetFileName(source)+"   •   Показано "+list.Items.Count+" из "+rows.Count+"   •   Скрыто "+rows.Count(r=>r.Hidden)+(abstractPath==""?"":"   •   С авторефератом");
-    detail.Text="Щелчок или Enter — перейти к абзацу. Ctrl и Shift — выделить несколько строк.";
+    detail.Text=viewingHidden?"Скрытые замечания. Выделите строки и нажмите Delete, чтобы вернуть их.":"Щелчок или Enter — перейти к абзацу. Ctrl и Shift — выделить несколько строк.";
    }finally{list.EndUpdate();changing=false;}
   }
   static string Stamp(string path){
@@ -236,7 +276,7 @@ namespace DissertationAuditor {
   string profileName="";
   List<Issue> Scan(string path,string other){
    var start=Connect.Python("word_bridge.py");
-   start.Arguments+=" --named";
+   start.Arguments+=" --named --hidden";
    start.RedirectStandardInput=true;start.RedirectStandardOutput=true;
    var result=new List<Issue>();
    using(var process=Process.Start(start)){
@@ -244,10 +284,11 @@ namespace DissertationAuditor {
     process.StandardInput.Close();
     string line;
     while((line=process.StandardOutput.ReadLine())!=null){
+     if(line.StartsWith("~")){storageWarning=Decode(line.Substring(1));continue;}
      if(line.StartsWith("@")){profileName=Decode(line.Substring(1));continue;}
      if(line.StartsWith("!"))throw new Exception(Decode(line.Substring(1)));
      var fields=line.Split('\t').Select(Decode).ToArray();
-     if(fields.Length!=4)throw new Exception("Некорректный ответ модуля проверки.");
+     if(fields.Length!=6)throw new Exception("Некорректный ответ модуля проверки.");
      result.Add(new Issue(fields));
     }
     process.WaitForExit();
@@ -273,7 +314,7 @@ namespace DissertationAuditor {
      if(String.Equals(path,other,StringComparison.OrdinalIgnoreCase))throw new Exception("Выберите два разных документа.");
     }
     string version=Stamp(path),version2=other==""?"":Stamp(other);
-    running=true;run.Enabled=compare.Enabled=false;list.Items.Clear();history.Clear();rows.Clear();source="";
+    storageWarning="";viewingHidden=false;running=true;run.Enabled=compare.Enabled=false;list.Items.Clear();history.Clear();rows.Clear();source="";
     status.Text="Идёт локальная проверка…";detail.Clear();
     var worker=new BackgroundWorker();
     worker.DoWork+=(s,e)=>{e.Result=Scan(path,other);};
@@ -281,11 +322,13 @@ namespace DissertationAuditor {
      if(IsDisposed||Disposing)return;
      running=false;run.Enabled=compare.Enabled=true;
      if(e.Error!=null){status.Text="Не удалось проверить документ";Warn(e.Error.Message);return;}
-     Text="Аудитор 1.8.4  •  "+profileName;
+     Text="Аудитор 1.9.0  •  "+profileName;
      rows=(List<Issue>)e.Result;source=path;stamp=version;abstractPath=other;abstractStamp=version2;
+     foreach(var batch in rows.Where(r=>r.Hidden).GroupBy(r=>r.Batch).OrderBy(g=>g.Key))history.Push(batch.ToList());
      changing=true;categories.Items.Clear();categories.Items.Add("Все причины");
      foreach(string c in rows.Select(r=>r.Fields[0]).Distinct().OrderBy(x=>x))categories.Items.Add(c);
      categories.SelectedIndex=0;query.Clear();column=-1;changing=false;Render();
+     if(storageWarning!="")Warn(storageWarning);
     };
     worker.RunWorkerAsync();
    }catch(Exception e){Warn(e.Message);}

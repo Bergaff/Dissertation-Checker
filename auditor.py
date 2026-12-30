@@ -1,3 +1,4 @@
+import hidden as suppression
 import mendeley
 import profiles
 from core import *
@@ -10,7 +11,7 @@ def table(headers,data):
     return '<table>'+row('th',headers)+''.join(row('td',r) for r in data)+'</table>'
 
 def report(s,checks,matrix,review):
-    h=['<!doctype html><html lang="ru"><meta charset="utf-8"><title>Dissertation Auditor 1.8</title><style>body{font:16px/1.45 Segoe UI,sans-serif;color:#173353;margin:4%}table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}td,th{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid #ccd}th{background:#e5f1ef}pre{white-space:pre-wrap}h2{color:#14685d}</style><h1>Dissertation Auditor 1.8</h1>']
+    h=['<!doctype html><html lang="ru"><meta charset="utf-8"><title>Dissertation Auditor 1.9.0</title><style>body{font:16px/1.45 Segoe UI,sans-serif;color:#173353;margin:4%}table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}td,th{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid #ccd}th{background:#e5f1ef}pre{white-space:pre-wrap}h2{color:#14685d}</style><h1>Dissertation Auditor 1.9.0</h1>']
     def p(t):h.append('<p>'+html.escape(str(t))+'</p>')
     p(s['name']+' • Автореферат — '+s['ref'])
     p(s['cfg'].get('name','Профиль оформления')+'. Требуется экспертная проверка. Отчёт содержит фрагменты работы.')
@@ -42,18 +43,34 @@ def save_as(ext,text):
     except FileExistsError:messagebox.showerror('Файл существует','Укажите новое имя файла.')
     except Exception as e:messagebox.showerror('Ошибка',str(e))
 
-def hide_batch(state,selection):
+def load_hidden(state,path,abstract=None):
+    rows=state['rows']
+    tokens=suppression.keys(rows,state['doc'],abstract)
+    state['source']=Path(path).absolute()
+    state['tokens']={id(row):token for row,token in zip(rows,tokens)}
+    saved=suppression.store(path)
+    groups=defaultdict(set)
+    for row,key in zip(rows,tokens):
+        if key in saved:groups[saved[key]].add(id(row))
+    for batch in sorted(groups):
+        hide_batch(state,[i for i,row in enumerate(state['rows']) if id(row) in groups[batch]],False)
+
+def hide_batch(state,selection,persist=True):
     positions={int(i) for i in selection}
     if not positions:return
     rows=state['rows']
     batch=[(i,r) for i,r in enumerate(rows) if i in positions]
     if not batch:return
+    if persist and 'source' in state:
+        suppression.store(state['source'],'hide',[state['tokens'][id(r)] for i,r in batch])
     state['history'].append(batch)
     state['hidden'].extend(r for i,r in batch)
     state['rows']=[r for i,r in enumerate(rows) if i not in positions]
 
-def restore_batch(state):
+def restore_batch(state,persist=True):
     if not state.get('history'):return []
+    if persist and 'source' in state:
+        suppression.store(state['source'],'restore',[state['tokens'][id(r)] for i,r in state['history'][-1]])
     batch=state['history'].pop()
     restored=dict(batch)
     visible=iter(state['rows'])
@@ -80,7 +97,7 @@ def visible_indices(rows,filters,order=None):
     return ids
 
 def main():
-    win=tk.Tk();win.title('Dissertation Auditor 1.8')
+    win=tk.Tk();win.title('Dissertation Auditor 1.9.0')
     win.geometry(f'{min(1260,win.winfo_screenwidth()-35)}x{min(820,win.winfo_screenheight()-90)}')
     win.minsize(800,560)
     style=ttk.Style()
@@ -88,7 +105,7 @@ def main():
     style.configure('TNotebook.Tab',padding=(10,6))
     f=ttk.Frame(win,padding=12);f.pack(fill='both',expand=True)
     top=ttk.Frame(f);top.pack(fill='x')
-    ttk.Label(top,text='Dissertation Auditor   1.8',font=('Segoe UI',18,'bold'),foreground='#154e55').pack(side='left')
+    ttk.Label(top,text='Dissertation Auditor   1.9.0',font=('Segoe UI',18,'bold'),foreground='#154e55').pack(side='left')
     def btn(parent,label,cmd,side='left'):
         b=ttk.Button(parent,text=label,command=cmd);b.pack(side=side,padx=3,pady=3);return b
     def picker(label):
@@ -255,13 +272,25 @@ def main():
     def hide(event=None):
         ids=tree.selection()
         if ids:
-            hide_batch(state,ids)
+            try:hide_batch(state,ids)
+            except Exception as exc:
+                messagebox.showerror('Скрытие не сохранено',str(exc))
+                return 'break'
             redraw()
         return 'break'
     def undo(event=None):
-        ids=restore_batch(state)
+        try:ids=restore_batch(state)
+        except Exception as exc:
+            messagebox.showerror('Не удалось вернуть замечания',str(exc))
+            return 'break'
         if ids:redraw(ids)
         return 'break'
+    def reset_hidden():
+        if not state or not messagebox.askyesno('Аудитор','Вернуть все скрытые замечания для '+state['name']+' во всех профилях?'):return
+        try:suppression.store(state['source'],'clear')
+        except Exception as exc:return messagebox.showerror('Не удалось вернуть замечания',str(exc))
+        while state['history']:restore_batch(state,False)
+        redraw()
     def select_all(event):
         ids=tree.get_children()
         if ids:tree.selection_set(*ids)
@@ -280,6 +309,7 @@ def main():
     btn(actions,'Копировать начало',copy)
     btn(actions,'Скрыть выделенное (Del)',hide)
     btn(actions,'Вернуть группу (Ctrl+Z)',undo)
+    btn(actions,'Вернуть все',reset_hidden)
     ttk.Label(b,text='Самооценка • выберите строку и укажите статус. Н/П означает «не применимо».').pack(anchor='w')
     marks=ttk.Frame(b);marks.pack(side='bottom',fill='x')
     checklist=grid(b,['Статус','Критерий'],[145,870])
@@ -382,6 +412,8 @@ def main():
                 clear()
             filters.clear();order=None
             state.update(name=p.name,ref=(r.name if 'Автореферат' not in cfg['disabled'] else 'отключено') if r else 'не выбран',counts=counts,rows=rows,doc=doc,cfg=cfg,digest=digest,hidden=[],history=[])
+            try:load_hidden(state,p,r)
+            except Exception as exc:messagebox.showwarning('Скрытые замечания не загружены',str(exc))
             refresh();tabs.select(a)
             if not rows:detail.set('Нет замечаний по включённым правилам. Проверьте охват и ручные пункты.')
         except Exception as e:messagebox.showerror('Аудит','Не удалось провести проверку. Нужен DOCX без пароля и числовые настройки.\n'+str(e))

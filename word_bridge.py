@@ -17,6 +17,14 @@ def audit_rows(path, abstract=None):
     cfg=profiles.config(profiles.active(),disabled)
     if '--named' in sys.argv:print('@'+encode(cfg['name']))
     counts,rows,doc=analyze(path,cfg,abstract)
+    if '--hidden' in sys.argv:
+        import hidden
+        tokens=hidden.keys(rows,doc,abstract)
+        try:saved=hidden.store(path)
+        except Exception:
+            saved={}
+            print('~'+encode('Не удалось прочитать локальные скрытия. Показаны все замечания.'))
+        rows=[(*row,key,str(saved.get(key,0))) for row,key in zip(rows,tokens)]
     for row in rows:
         print('\t'.join(map(encode,row)))
 
