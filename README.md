@@ -1,4 +1,4 @@
-# Dissertation Auditor · Word 1.9.0
+# Dissertation Auditor · Word 1.9.1
 
 ## Скрытые замечания
 

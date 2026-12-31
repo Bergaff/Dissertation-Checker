@@ -25,8 +25,12 @@ class WordTests(unittest.TestCase):
         self.assertNotIn('if(!doc.Saved)throw',navigation)
         self.assertNotIn('+detail.Text',navigation)
         self.assertNotIn('list.Focus()',navigation)
-        self.assertIn('FindParagraph((object)doc,n,f[3],changed)',navigation)
-        self.assertIn('Locate((string)doc.Content.Text,text,out exact)',source)
+        self.assertIn('FindParagraph((object)doc,n,f[3],changed,index)',navigation)
+        self.assertIn('index.Snapshot!=snapshot',source)
+        self.assertNotIn('doc.Paragraphs',source)
+        self.assertIn('doc.Range(pos,pos)',source)
+        self.assertIn('jumpTimer.Stop()',source)
+        self.assertIn('finally{navigating=false;}',navigation)
         self.assertIn('if(!doc.Saved)throw',source.split('void BeginScan')[1].split('static string Normalize')[0])
 
     def test_ribbon(self):

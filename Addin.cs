@@ -12,7 +12,7 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyVersion("1.9.1.0")]
 namespace DissertationAuditor {
  [ComVisible(true), Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
  public interface IDTExtensibility2 {
@@ -48,7 +48,7 @@ namespace DissertationAuditor {
   }
   public string GetCustomUI(string ribbonID){
    return @"<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui'><ribbon><tabs>
-   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.9.0'>
+   <tab id='daTab' label='Аудитор'><group id='daCheck' label='Dissertation Auditor 1.9.1'>
    <button id='daRun' label='Проверить DOCX' size='large' imageMso='SpellingAndGrammar' onAction='Audit'/>
    <button id='daShow' label='Замечания' onAction='Results'/>
    <button id='daLit' label='Литература' onAction='Literature'/>
@@ -138,7 +138,7 @@ namespace DissertationAuditor {
    b.Click+=(o,e)=>action();bar.Controls.Add(b);return b;
   }
   internal AuditWindow(object application){
-   app=application;Text="Аудитор  •  Word 1.9.0";Font=new Font("Segoe UI",9);
+   app=application;Text="Аудитор  •  Word 1.9.1";Font=new Font("Segoe UI",9);
    Size=new Size(780,620);MinimumSize=new Size(570,420);ShowInTaskbar=false;
    StartPosition=FormStartPosition.CenterScreen;
    TableLayoutPanel layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
@@ -180,7 +180,17 @@ namespace DissertationAuditor {
     if(hit==null || !hit.Selected || list.SelectedItems.Count!=1)return;
     var row=(Issue)hit.Tag;
     if(!Regex.IsMatch(row.Fields[1],@"^(Абзац|Автореферат|Раздел) \d+$"))return;
+    jumpTimer.Stop();pendingJump=row;
+    if(row==lastJump && sinceJump.IsRunning && sinceJump.ElapsedMilliseconds<SystemInformation.DoubleClickTime)return;
+    jumpTimer.Start();
+   };
+   Disposed+=(o,e)=>jumpTimer.Dispose();
+   jumpTimer.Tick+=(o,e)=>{
+    jumpTimer.Stop();
+    if(running || changing || navigating || list.SelectedItems.Count!=1 || list.SelectedItems[0].Tag!=pendingJump)return;
+    lastJump=pendingJump;pendingJump=null;
     Navigate(true);
+    sinceJump.Restart();
    };
    list.KeyDown+=(o,e)=>{
     if(e.KeyCode==Keys.Delete)HideRows();
@@ -314,6 +324,7 @@ namespace DissertationAuditor {
      if(String.Equals(path,other,StringComparison.OrdinalIgnoreCase))throw new Exception("Выберите два разных документа.");
     }
     string version=Stamp(path),version2=other==""?"":Stamp(other);
+    jumpTimer.Stop();pendingJump=lastJump=null;mainIndex=otherIndex=null;
     storageWarning="";viewingHidden=false;running=true;run.Enabled=compare.Enabled=false;list.Items.Clear();history.Clear();rows.Clear();source="";
     status.Text="Идёт локальная проверка…";detail.Clear();
     var worker=new BackgroundWorker();
@@ -322,7 +333,7 @@ namespace DissertationAuditor {
      if(IsDisposed||Disposing)return;
      running=false;run.Enabled=compare.Enabled=true;
      if(e.Error!=null){status.Text="Не удалось проверить документ";Warn(e.Error.Message);return;}
-     Text="Аудитор 1.9.0  •  "+profileName;
+     Text="Аудитор 1.9.1  •  "+profileName;
      rows=(List<Issue>)e.Result;source=path;stamp=version;abstractPath=other;abstractStamp=version2;
      foreach(var batch in rows.Where(r=>r.Hidden).GroupBy(r=>r.Batch).OrderBy(g=>g.Key))history.Push(batch.ToList());
      changing=true;categories.Items.Clear();categories.Items.Add("Все причины");
@@ -334,58 +345,87 @@ namespace DissertationAuditor {
    }catch(Exception e){Warn(e.Message);}
   }
   static string Normalize(string s){
-   return Regex.Replace(s.Trim().TrimEnd('…'),@"[\s\x07\u00ad]+","").ToLowerInvariant();
-  }
-  // Read the main story once instead of making a COM call per paragraph.
-  // Cell markers and fields can shift this estimate. Always verify the live Range.
-  internal static int Locate(string story,string text,out bool exact){
-   int full=0;
-   int found=0,index=0;
-   foreach(string line in story.Split('\r')){
-    index++;
-    string normalized=Normalize(line);
-    if(!normalized.StartsWith(text,StringComparison.Ordinal))continue;
-    // A TOC entry often adds a page number after the same heading.
-    if(normalized==text)full=full==0?index:-1;
-    found=found==0?index:-1;
+   var result=new StringBuilder(s.Length);
+   foreach(char c in s){
+    if(!Char.IsWhiteSpace(c) && c!='\a' && c!='\u00ad')result.Append(Char.ToLowerInvariant(c));
    }
-   exact=full!=0;
-   return exact?full:found;
+   return result.ToString().TrimEnd('…');
   }
-  static object FindParagraph(dynamic doc,int n,string preview,bool changed){
-   string text=Normalize(preview);
-   if(text.Length==0)throw new Exception("Нет фрагмента для точного перехода.");
-   dynamic paragraphs=doc.Paragraphs;
-   int count=paragraphs.Count;
-   if(!changed && n>0 && n<=count){
-    dynamic original=paragraphs[n].Range;
-    if(Normalize((string)original.Text)==text)return original;
-   }
-   bool exact;
-   int hint=Locate((string)doc.Content.Text,text,out exact);
-   const string ambiguous="Несколько совпадений. Используйте «Копировать начало» и Ctrl+F.";
-   if(hint<0)throw new Exception(ambiguous);
-   var visited=new HashSet<int>();
-   object match=null;
-   foreach(int center in new int[]{hint,n}){
-    if(center<1)continue;
-    for(int delta=0;delta<=30;delta++){
-     foreach(int i in new int[]{center+delta,center-delta}){
-      if(i<1 || i>count || !visited.Add(i))continue;
-      dynamic range=paragraphs[i].Range;
-      string live=Normalize((string)range.Text);
-      if(exact ? live!=text : !live.StartsWith(text,StringComparison.Ordinal))continue;
-      if(hint>0)return range;
-      if(match!=null)throw new Exception(ambiguous);
-      match=range;
-     }
+  // Word positions can differ from plain-text offsets because of fields and tables.
+  // Cache only managed data. Never retain a COM Range across edits or documents.
+  internal sealed class StoryIndex {
+   readonly string[] lines;
+   public readonly string Snapshot;
+   public bool FromEdits;
+   readonly int[] positions;
+   public StoryIndex(string story){
+    Snapshot=story;
+    lines=story.Split('\r');positions=new int[lines.Length];
+    int offset=0;
+    for(int i=0;i<lines.Length;i++){
+     string raw=lines[i];
+     positions[i]=offset;
+     offset+=raw.Length+1;
+     lines[i]=Normalize(raw);
     }
    }
-   if(match==null)throw new Exception("Начало абзаца изменилось или не найдено. Обновите проверку или используйте «Копировать начало» и Ctrl+F.");
-   return match;
+   public int Locate(string text,int number,bool changed,out bool exact){
+    int full=-1,prefix=-1;
+    for(int i=0;i<lines.Length;i++){
+     if(!lines[i].StartsWith(text,StringComparison.Ordinal))continue;
+     if(lines[i]==text)full=full==-1?i:-2;
+     prefix=prefix==-1?i:-2;
+    }
+    exact=full!=-1;
+    int index=exact?full:prefix;
+    if(index==-2 && !changed && number>0 && number<=lines.Length &&
+       (exact?lines[number-1]==text:lines[number-1].StartsWith(text,StringComparison.Ordinal)))
+     index=number-1;
+    if(index==-2)throw new Exception("Несколько совпадений. Используйте «Копировать начало» и Ctrl+F.");
+    if(index<0)throw new Exception("Начало абзаца не найдено. Обновите проверку или используйте «Копировать начало» и Ctrl+F.");
+    return index;
+   }
+   public int Position(int index){return positions[index];}
   }
-  void Jump(){Navigate(false);}
+  StoryIndex mainIndex,otherIndex;
+  static bool Matches(string live,string text,bool exact){
+   string normalized=Normalize(live);
+   return exact?normalized==text:normalized.StartsWith(text,StringComparison.Ordinal);
+  }
+  static object FindParagraph(dynamic doc,int n,string preview,bool changed,StoryIndex index){
+   string text=Normalize(preview);
+   if(text.Length==0)throw new Exception("Нет фрагмента для точного перехода.");
+   bool exact;
+   int line=index.Locate(text,n,changed,out exact);
+   int pos=index.Position(line);
+   // Expand only the paragraph at the estimated character position.
+   dynamic content=doc.Content;
+   int end=content.End;
+   if(pos<end){
+    dynamic candidate=doc.Range(pos,pos);
+    candidate.Expand(4); // wdParagraph
+    if(Matches((string)candidate.Text,text,exact))return candidate;
+   }
+   // When field codes shift offsets, let Word move by paragraphs in one call.
+   // Never enumerate the global Paragraphs collection on the UI thread.
+   foreach(int offset in new int[]{line,n-1}.Distinct()){
+    if(offset<0 || (changed && offset!=line))continue;
+    dynamic probe=content.Duplicate;
+    probe.Collapse(1);
+    if(offset>0 && (int)probe.Move(4,offset)!=offset)continue;
+    probe.Expand(4);
+    if(Matches((string)probe.Text,text,exact))return probe;
+   }
+   throw new Exception("Позиция текста в Word отличается. Используйте «Копировать начало» и Ctrl+F.");
+  }
+  readonly System.Windows.Forms.Timer jumpTimer=new System.Windows.Forms.Timer{Interval=130};
+  Issue pendingJump,lastJump;
+  readonly Stopwatch sinceJump=new Stopwatch();
+  bool navigating;
+  void Jump(){jumpTimer.Stop();pendingJump=null;Navigate(false);}
   void Navigate(bool automatic){
+   if(navigating || running)return;
+   navigating=true;
    try{
     if(list.SelectedItems.Count!=1){Warn("Выберите одно замечание.");return;}
     string[] f=((Issue)list.SelectedItems[0].Tag).Fields;
@@ -407,7 +447,15 @@ namespace DissertationAuditor {
      if(changed)throw new Exception("Номера разделов могли измениться. Сохраните документ и повторите проверку.");
      target=doc.Sections[n].Range.Duplicate;target.Collapse(1);
     }else{
-     target=FindParagraph((object)doc,n,f[3],changed);
+     StoryIndex index=second?otherIndex:mainIndex;
+     if(index==null || changed || index.FromEdits){
+      string snapshot=(string)doc.Content.Text;
+      if(index==null || index.Snapshot!=snapshot)index=new StoryIndex(snapshot);
+      index.FromEdits=changed;
+      if(second)otherIndex=index;
+      else mainIndex=index;
+     }
+     target=FindParagraph((object)doc,n,f[3],changed,index);
      string content=target.Text;int length=content.TrimEnd('\r','\a').Length;
      if(length>0)target.End=(int)target.End-(content.Length-length);
     }
@@ -417,7 +465,7 @@ namespace DissertationAuditor {
     if(automatic && list.SelectedItems.Count==1)
      detail.Text=e.Message+Environment.NewLine+String.Join(Environment.NewLine,((Issue)list.SelectedItems[0].Tag).Fields);
     else Warn(e.Message);
-   }
+   }finally{navigating=false;}
   }
  }
 }
