@@ -7,7 +7,7 @@ PROG='DissertationAuditor.Word'
 KEYS=[r'Software\Microsoft\Office\Word\Addins'+'\\'+PROG,
       r'Software\Classes'+'\\'+PROG,
       r'Software\Classes\CLSID'+'\\'+CLSID]
-ASSEMBLY='DissertationAuditor, Version=1.9.1.0, Culture=neutral, PublicKeyToken=null'
+ASSEMBLY='DissertationAuditor, Version=1.9.2.0, Culture=neutral, PublicKeyToken=null'
 def bridge_test(folder):
     data=b''.join(base64.b64encode(str(ROOT/f).encode())+b'\n' for f in ('Demo.docx','Demo_abstract.docx'))
     out=subprocess.check_output([sys.executable,'-E','-s','-B',str(folder/'word_bridge.py')],input=data,cwd=str(folder))
@@ -57,7 +57,7 @@ def register(dll,remove=False):
         server=cls+r'\InprocServer32'
         data=dict(Class='DissertationAuditor.Connect',Assembly=ASSEMBLY,RuntimeVersion='v4.0.30319',CodeBase=dll.as_uri())
         put(server,dict(data,ThreadingModel='Both',**{'':'mscoree.dll'}))
-        put(server+r'\1.9.1.0',data)
+        put(server+r'\1.9.2.0',data)
         verify_registration(w,server,view,data,delete)
         put(word,dict(FriendlyName='Dissertation Auditor',Description='Локальная проверка DOCX',LoadBehavior=3))
 def word_pids():
@@ -75,7 +75,7 @@ def install_build(stage,target):
     # Never overwrite binaries or scripts in use, even on a same-version reinstall.
     builds=target/'builds'
     builds.mkdir(parents=True,exist_ok=True)
-    folder=Path(tempfile.mkdtemp(prefix='1.9.1-',dir=str(builds)))
+    folder=Path(tempfile.mkdtemp(prefix='1.9.2-',dir=str(builds)))
     try:
         for f in stage.iterdir():
             if f.is_file():shutil.copyfile(f,folder/f.name)
@@ -120,7 +120,7 @@ def main():
         print('Модуль проверки работает. Замечаний на демофайлах:',len(rows))
         dll=install_build(stage,target)
     register(dll)
-    print('Регистрация 1.9.1 проверена. Перезапустите Word. В окне «Замечания» должна быть версия 1.9.1.')
+    print('Регистрация 1.9.2 проверена. Перезапустите Word. В окне «Замечания» должна быть версия 1.9.2.')
     print('Папка надстройки:',dll.parent)
 if __name__=='__main__':
     try:main()

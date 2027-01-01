@@ -7,10 +7,10 @@ public class MockStory {
  public string Text {get;set;}
  public MockStory Content {get{return this;}}
  public int End {get{return Text.Length;}}
- public int Reads;
+ public int Reads,LastPosition;
  public bool Shift;
  public MockRange Range(int start,int end){
-  Reads++;
+  Reads++;LastPosition=start;
   return new MockRange{Text=Shift?"wrong":Text.Substring(start).Split('\r')[0]};
  }
  public MockRange Duplicate {get{return new MockRange{Owner=this};}}
@@ -18,6 +18,14 @@ public class MockStory {
 public class MockRange {
  public string Text {get;set;}
  public MockStory Owner;
+ public MockRange Find {get{return this;}}
+ public void ClearFormatting(){}
+ public bool Execute(string literal,bool a,bool b,bool c,bool d,bool e,bool forward,int wrap,bool format){
+  foreach(string line in Owner.Text.Split('\r')){
+   if(line.Contains(literal.Replace("^w"," "))){Text=line;return true;}
+  }
+  return false;
+ }
  public void Expand(int unit){if(unit!=4)throw new Exception("Paragraph expected");}
  public void Collapse(int direction){Text=Owner.Text.Split('\r')[0];}
  public int Move(int unit,int offset){
@@ -51,6 +59,14 @@ class CheckBuild {
    if(Find(type,story,9876,late.Substring(0,160)+"…",false).Text!=late || story.Reads>2)
     throw new Exception("Long document navigation");
   }
+  story.Shift=false;
+  story.Text="Ячейка\r\aЗначение поля\r";
+  if(Find(type,story,2,"Значение поля",true).Text!="Значение поля")throw new Exception("Table marker");
+  story.Text="Заголовок\r12. Достоверность измерений [15]\r";
+  if(!Find(type,story,9,"Достоверность измерений [14]",true).Text.StartsWith("12."))throw new Exception("Native text fallback");
+  story.Text="Первый раздел\rПовтор\rВторой раздел\rПовтор\rКонец";
+  if(Find(type,story,1,"Повтор\0Второй раздел\0Конец",true).Text!="Повтор" || story.LastPosition!=story.Text.LastIndexOf("Повтор"))
+   throw new Exception("Repeated paragraph context");
   story.Text=preview+"\r"+preview;
   try{
    Find(type,story,1,preview,true);

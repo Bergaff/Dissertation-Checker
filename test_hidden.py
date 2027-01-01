@@ -76,3 +76,52 @@ class HiddenTests(unittest.TestCase):
             self.assertEqual(current[0][5],want)
             self.assertEqual(current[1:],rows[1:])
         self.assertEqual(path.read_bytes(),before)
+
+    def test_backup_recovery_clear_and_whitespace(self):
+        hide_batch(self.scan(text='закрытый  текст'),[0,2])
+        self.assertNotIn('закрытый'.encode(),hidden.backup(self.path).read_bytes())
+        hidden.database().unlink()
+        self.assertEqual(len(self.scan(42,'закрытый\u00a0текст')['hidden']),2)
+        hidden.store(self.path,'clear')
+        hidden.database().unlink()
+        self.assertFalse(self.scan()['hidden'])
+
+    def test_old_database_migration_and_undo(self):
+        state=self.scan(text='закрытый  текст')
+        old=hidden.keys(state['rows'],state['doc'],legacy=True)
+        hidden.store(self.path,'hide',old)
+        hidden.backup(self.path).unlink()
+        self.assertEqual(len(self.scan(text='закрытый  текст')['hidden']),3)
+        restored=self.scan()
+        self.assertEqual(restore_batch(restored),[0,1,2])
+        self.assertFalse(self.scan()['hidden'])
+
+    def test_anchors_and_transfer_between_processes(self):
+        import shutil
+        first=self.path
+        second=self.path.with_name('копия.docx')
+        for path in (first,second):shutil.copyfile('Demo.docx',path)
+        def name(path):return base64.b64encode(str(path).encode())+b'\n'
+        def run(script,*args,data):
+            return subprocess.check_output([sys.executable,'-E','-s','-B',script,*args],input=data).splitlines()
+        def scan(path):
+            data=run('word_bridge.py','--named','--hidden','--anchors',data=name(path))
+            return data[1],[[base64.b64decode(v) for v in line.split(b'\t')] for line in data[2:]]
+        count,rows=scan(first)
+        self.assertEqual(count,b'#0')
+        self.assertTrue(all(len(r)==7 for r in rows))
+        keys=b''.join(r[4]+b'\n' for r in rows[:3])
+        self.assertEqual(run('hidden.py','hide',data=name(first)+keys),[b'OK'])
+        hidden.database().unlink()
+        self.assertEqual(scan(first)[0],b'#3')
+        self.assertEqual(scan(second)[0],b'#0')
+        matches=run('hidden.py','import',data=name(second)+name(first)+keys)
+        self.assertEqual(matches,keys.splitlines()+[b'OK'])
+        self.assertEqual(scan(second)[0],b'#0')
+
+    def test_snapshot_failure_rolls_back(self):
+        state=self.scan()
+        hide_batch(state,[1])
+        with patch.object(hidden,'snapshot',side_effect=OSError):
+            with self.assertRaises(OSError):hide_batch(state,[0])
+        self.assertEqual(len(self.scan()['hidden']),1)

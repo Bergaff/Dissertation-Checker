@@ -20,11 +20,27 @@ def audit_rows(path, abstract=None):
     if '--hidden' in sys.argv:
         import hidden
         tokens=hidden.keys(rows,doc,abstract)
-        try:saved=hidden.store(path)
+        try:saved=hidden.load_matches(path,rows,doc,abstract,tokens)
         except Exception:
             saved={}
             print('~'+encode('Не удалось прочитать локальные скрытия. Показаны все замечания.'))
-        rows=[(*row,key,str(saved.get(key,0))) for row,key in zip(rows,tokens)]
+        if '--anchors' in sys.argv:
+            print('#'+str(len(saved)))
+            positions=list(doc)
+            neighbors={n:(positions[i-1] if i else None,positions[i+1] if i+1<len(positions) else None)
+                       for i,n in enumerate(positions)}
+            def anchor(row):
+                kind,_,number=row[1].partition(' ')
+                if kind=='Абзац' and number.isdigit():
+                    n=int(number)
+                    text=doc.get(n,(row[3],))[0][:512]
+                    if n in neighbors and '--neighbors' in sys.argv:
+                        return '\0'.join([text]+[doc.get(j,('',))[0][:80] for j in neighbors[n]])
+                    return text
+                return row[3]
+            rows=[(*row,key,str(saved.get(key,0)),anchor(row)) for row,key in zip(rows,tokens)]
+        else:
+            rows=[(*row,key,str(saved.get(key,0))) for row,key in zip(rows,tokens)]
     for row in rows:
         print('\t'.join(map(encode,row)))
 
